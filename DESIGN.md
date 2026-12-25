@@ -2,13 +2,16 @@
 
 ## 1. 目标与边界
 
-**一句话目标**：把 `.ics` 文件读成结构化日程，并把重复规则展开成具体日期；需要时再把日程写回合法的 `.ics`。
+**一句话目标**：用一句中文口语写日程，把它变成结构化的时间 + 重复规则（RRULE）+ 可直接导入手机日历的 `.ics`；同时能反向读取 `.ics`、展开重复规则做议程视图。
+
+> 定位是经过一次全量查重后调整的：`docs/查重报告.md` 记录 mooncakes 注册表 4,795 个模块中已有 `moon-ical` 等 8 个 ICS/RRULE 实现、以及 `zhdate` 中文日期解析，但**「中文口语（含重复词）→ 日程 → .ics」这段没人做**。因此本项目的申报重心在 `quick.mbt`，ICS/RRULE 层是支撑它与差异化的基础。
 
 **为什么是 v0.1 这些功能**
 
 | 做 | 理由 |
 |---|---|
-| VEVENT + RRULE(DAILY/WEEKLY/MONTHLY/YEARLY) | 覆盖日常日程 95% 的写法：每天吃药、每周健身、每月交租、每年生日 |
+| 中文口语解析（重复前缀 + 日期前缀 + 时段时刻 + 标题切分） | 差异化核心：用户只写「每周一 9:00 健身」，不写 RRULE / VEVENT 文本 |
+| VEVENT + RRULE(DAILY/WEEKLY/MONTHLY/YEARLY) | 口语里的「每天/每周X/每月N号/每年N月N日」映射到标准 RRULE，覆盖日常日程 95% 的写法 |
 | COUNT / UNTIL / INTERVAL / BYDAY / BYMONTHDAY | RFC 5545 里最常用且语义明确的限制项；都能用日期算术严格测试 |
 | VALARM/TRIGGER 相对时长 | 「提前 15 分钟」「提前 1 天」是日程里最需要被读取的提醒信息 |
 | DURATION | 很多客户端（如 Google Calendar 导出的部分事件）用 DTSTART + DURATION 而不是 DTEND；与 TRIGGER 共用同一套 ISO 8601 时长解析 |
@@ -30,10 +33,11 @@ date.mbt   —— 不依赖任何包：Date、闰年、days_from_civil / civil_f
 util.mbt   —— 私有字符串工具（split / trim / 整数解析）
 rrule.mbt  —— 依赖 date：Freq / Rrule / parse / to_value / expand
 ics.mbt    —— 依赖 date + rrule + util + core/env：解折折行、转义、内容行、Time/Event/Calendar、parse_ics / to_ics
-cmd/main   —— 依赖库 + core/env + x/fs：命令行
+quick.mbt  —— 依赖 date + rrule + ics：中文口语 parse_quick_add → QuickEvent → to_rrule / to_event / quick_to_ics
+cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / events / agenda）
 ```
 
-依赖是单向的：`date ← rrule ← ics ← cmd`。核心逻辑（date / rrule / ics）不发 IO、不读系统时间（唯一例外是序列化时用 `@env.now()` 生成 `DTSTAMP`，且不影响解析结果）。
+依赖是单向的：`date ← rrule ← ics ← quick ← cmd`。核心逻辑（date / rrule / ics）不发 IO、不读系统时间（唯一例外是序列化时用 `@env.now()` 生成 `DTSTAMP`，且不影响解析结果）。
 
 ## 3. 关键设计决策
 
@@ -50,6 +54,12 @@ cmd/main   —— 依赖库 + core/env + x/fs：命令行
 10. **DURATION 与 VALARM/TRIGGER 共用一个带符号时长解析器** `parse_duration_minutes`（`P[nW][nD][T[nH][nM][nS]]`）；DTEND 优先于 DURATION，全量解析为空（`P`、`PT`）拒绝而不是当成 0。
 11. **导出的兜底 UID 用「时间戳 + 事件序号」**，同一秒导出多个无 UID 事件不会互相撞 UID。
 12. **`parse_ics` 要求出现 `BEGIN:VCALENDAR`**；只有零散 VEVENT 片段的文本会被拒绝，避免把任意文本解析成「空日历」成功。
+13. **中文口语语法固定为前缀顺序**：`[重复前缀] [日期前缀] ……标题（时间可出现在任意位置）`。不做整句 NLP，因为定时任务/记日程的句子 90% 是这个形状；固定语法让解析结果可预测、测试可枚举。
+14. **重复前缀直接锚定到「今天或之后第一次满足条件的那天」**：`每月15号` 在 12-26 输入 → 2026-12-26 已过，锚到 2027-01-15；`每周一` → 下一个周一；`每年10月1日` → 明年。这样 `to_rrule()` 只需把锚定日写进 `DTSTART`，展开结果永远在未来，CLI 无需再过滤历史。
+15. **非法片段不猜、不报错**：`2月30日 开会`、`25点 加班` 不满足合法性时**不消费**该片段，整句退化为标题、默认今天全天。记日程场景里「宁可当普通待办，也不能悄悄改时间」；与 `zhdate` 的严格报错策略相反，是产品取向的差异。
+16. **闰日顺延**：`2月29日` 在非闰年输入时向后找最近闰年（最多 8 年），而不是报错或落到 2 月 28 日。
+17. **标题切分**：去掉日期/时间片段后，折叠连续空白、去掉首尾标点（`，、：；-—` 等）；空标题兜底「新日程」。中文没有词边界，**不做分词**——把剩下的都当标题，这对「开会」「项目评审」这类标题最稳。
+18. **中文数字暂不支持**：`三点` 需写作 `3点`。支持中文数字需要一套词法（`zhdate` 已做得很完整），本项目的边界是「快速输入」而非「读取任意中文文本」，写进限制更诚实。
 
 ## 4. AI 使用披露
 
@@ -61,6 +71,7 @@ cmd/main   —— 依赖库 + core/env + x/fs：命令行
 | 代码编写 | AI 生成 date/rrule/ics/util 初版 | 编译通过、18 个测试全过、`moon check --deny-warn` 零告警、逐段审阅算法（COUNT 语义、闰年、折行字节数） |
 | 测试编写 | AI 依据 JS 原型 `schedule/core.js` 的 45 个测试改写为 MoonBit 快照测试 | 运行核对；对 3 处失败逐一断定是预期值写错还是实现错误（to_days 基准值、Option 打印、TRIGGER 垃圾输入），修正后 18/18 |
 | 文档 | AI 起草 README / DESIGN / 查重报告 | 作者校对命令输出、截图可复现 |
+| 查重与定位调整 | AI 扫描 `~/.moon/registry/index` 全量 4,802 个模块索引，发现 `moon-ical` 等 8 个 ICS/RRULE 实现与 `zhdate`，原定位重叠 | 作者确认把项目重心改为「中文口语 → 日程 → .ics」，旧 `ical` 专注点降级为基础层；全过程写入 `docs/查重报告.md` |
 
 **AI 没有做的事**：没有从网上下载或复制第三方 iCalendar 实现；没有引入除 `moonbitlang/core`、`moonbitlang/x/fs`（仅 CLI 读文件）以外的依赖。API 参考自 RFC 5545 文档。
 
@@ -68,10 +79,10 @@ cmd/main   —— 依赖库 + core/env + x/fs：命令行
 
 ```
 $ moon test
-Total tests: 20, passed: 20, failed: 0.
+Total tests: 29, passed: 29, failed: 0.（29 个测试 / 214 处断言）
 
 $ moon test --target wasm-gc / --target js
-各 20 passed, 0 failed（20 个测试 / 155 处断言）
+各 29 passed, 0 failed
 
 $ moon check --deny-warn
 Finished. moon: ran 6 tasks, now up to date
@@ -93,7 +104,7 @@ $ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2
 
 ## 6. 已知限制与路线图
 
-- 0.2：`EXDATE` / `RECURRENCE-ID`（改期）、`BYDAY` 序号（`2TU`、`-1FR`）、`BYMONTH`、多 VALARM 全部保留
+- 0.2：中文口语增强——中文数字（`三点半`、`十五号`）、`三天后`/`月底`/`下个月17日` 等偏移表达、区间（`下午三点至五点`）、`每天/每周` 的相对重复词；以及 `EXDATE`/`RECURRENCE-ID`、`BYDAY` 序号（`2TU`）、多 VALARM
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
 - 性能：大文件（万级 VEVENT）的一次性解析与按天索引；当前 `dates_between` 每次从 DTSTART 顺序推演，适合个人日历规模
