@@ -343,7 +343,7 @@ pub fn parse_time_value(
 
 ///|
 /// 解析 TRIGGER 相对时长，如 "-PT15M"、"-P1D"、"-PT1H30M"；返回提前的分钟数（准时为 0）。
-fn parse_trigger_minutes(value : String) -> Int32? {
+fn parse_duration_minutes(value : String) -> Int32? {
   let v = upper_ascii(trim_ascii(value))
   let cs = v.to_array()
   let n = cs.length()
@@ -358,20 +358,14 @@ fn parse_trigger_minutes(value : String) -> Int32? {
   } else if cs[0] == '+' {
     i = 1
   }
-  if i >= n {
-    return None
-  }
-  if cs[i] != 'P' {
-    // 绝对时间触发器（"YYYYMMDDTHHMMSSZ"）：按准时处理
-    if is_digit(cs[i]) {
-      return Some(0)
-    }
+  if i >= n || cs[i] != 'P' {
     return None
   }
   i += 1
   let mut total_min = 0
   let mut in_time = false
   let mut num_start = -1
+  let mut parts_count = 0
   while i < n {
     let c = cs[i]
     if c == 'T' {
@@ -391,6 +385,7 @@ fn parse_trigger_minutes(value : String) -> Int32? {
         None => return None
       }
       num_start = -1
+      parts_count += 1
       if c == 'W' {
         total_min += num * 7 * 1440
       } else if c == 'D' {
@@ -407,10 +402,31 @@ fn parse_trigger_minutes(value : String) -> Int32? {
       i += 1
     }
   }
+  if num_start >= 0 || parts_count == 0 {
+    return None
+  }
   if neg {
-    Some(total_min)
+    Some(-total_min)
   } else {
-    Some(0)
+    Some(total_min)
+  }
+}
+
+///|
+/// 解析 VALARM 的 TRIGGER：相对时长返回提前的分钟数（准时为 0），绝对时间按准时处理。
+fn parse_trigger_minutes(value : String) -> Int32? {
+  let v = upper_ascii(trim_ascii(value))
+  let cs = v.to_array()
+  if cs.length() == 0 {
+    return None
+  }
+  if is_digit(cs[0]) {
+    // 绝对时间触发器（"YYYYMMDDTHHMMSSZ"）
+    return Some(0)
+  }
+  match parse_duration_minutes(v) {
+    Some(m) => if m < 0 { Some(-m) } else { Some(0) }
+    None => None
   }
 }
 
@@ -453,7 +469,20 @@ fn build_event(
         Err(e) => return Err("DTEND: " + e)
       }
     }
-    None => None
+    None =>
+      match first_prop(props, "DURATION") {
+        Some(p) =>
+          match parse_duration_minutes(p.value) {
+            Some(mins) =>
+              if mins > 0 {
+                Some(add_minutes_to_time(start, mins))
+              } else {
+                None
+              }
+            None => return Err("DURATION: 时长格式非法: " + p.value)
+          }
+        None => None
+      }
   }
   let rrule : Rrule? = match first_prop(props, "RRULE") {
     Some(p) =>
@@ -504,6 +533,7 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
   let lines = unfold_lines(text)
   let events : Array[Event] = []
   let mut prodid = ""
+  let mut saw_calendar = false
   let mut in_event = false
   let mut in_alarm = false
   let mut props : Array[Prop] = []
@@ -514,6 +544,10 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
       continue
     }
     let up = upper_ascii(tr)
+    if up == "BEGIN:VCALENDAR" {
+      saw_calendar = true
+      continue
+    }
     if up == "BEGIN:VEVENT" {
       in_event = true
       in_alarm = false
@@ -562,6 +596,9 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
         }
     }
   }
+  if !saw_calendar {
+    return Err("缺少 BEGIN:VCALENDAR，不是有效的 iCalendar 文本")
+  }
   Ok({ prodid, events, })
 }
 
@@ -580,21 +617,28 @@ fn format_time(t : Time) -> String {
 }
 
 ///|
-fn default_end(start : Time) -> Time {
-  if start.hour < 0 {
-    { ..start, date: start.date.add_days(1), }
+fn add_minutes_to_time(t : Time, mins : Int32) -> Time {
+  if t.hour < 0 {
+    let off = mins / 1440
+    let days = if off > 0 { off } else if mins > 0 { 1 } else { 0 }
+    { ..t, date: t.date.add_days(days), }
   } else {
-    let total = start.hour * 60 + start.minute + 60
+    let total = t.hour * 60 + t.minute + mins
     let day_off = total / 1440
     let rem = total % 1440
     {
-      ..start,
-      date: start.date.add_days(day_off),
+      ..t,
+      date: t.date.add_days(day_off),
       hour: rem / 60,
       minute: rem % 60,
       second: 0,
     }
   }
+}
+
+///|
+fn default_end(start : Time) -> Time {
+  add_minutes_to_time(start, 60)
 }
 
 ///|
@@ -626,12 +670,14 @@ pub fn Calendar::to_ics(self : Calendar) -> String {
   )
   lines.push("CALSCALE:GREGORIAN")
   let stamp = utc_stamp_from_ms(@env.now())
+  let mut ev_idx = 0
   for ev in self.events {
     let uid = if ev.uid != "" {
       ev.uid
     } else {
-      "ical-" + stamp + "-" + ev.start.date.to_basic()
+      "ical-" + stamp + "-" + ev_idx.to_string()
     }
+    ev_idx += 1
     lines.push("BEGIN:VEVENT")
     lines.push("UID:" + uid)
     lines.push("DTSTAMP:" + stamp)

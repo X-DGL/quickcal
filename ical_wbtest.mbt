@@ -431,17 +431,85 @@ test "ics: 错误输入给出明确错误" {
     Ok(_) => inspect("ok", content="err")
     Err(e) => inspect(e, content="VEVENT 缺少 DTSTART")
   }
-  match parse_ics("BEGIN:VEVENT\r\nDTSTART:20260230\r\nEND:VEVENT") {
+  match
+    parse_ics(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20260230\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    ) {
     Ok(_) => inspect("ok", content="err")
     Err(e) => inspect(e, content="DTSTART: 时间值日期不存在: 20260230")
   }
   match
     parse_ics(
-      "BEGIN:VEVENT\r\nDTSTART:20261226\r\nSUMMARY:a\r\nRRULE:FREQ=HOURLY\r\nEND:VEVENT",
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261226\r\nSUMMARY:a\r\nRRULE:FREQ=HOURLY\r\nEND:VEVENT\r\nEND:VCALENDAR",
     ) {
     Ok(_) => inspect("ok", content="err")
     Err(e) => inspect(e, content="RRULE: 不支持的 FREQ: HOURLY")
   }
+  match parse_ics("随便一段文字\r\n不是日历") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) =>
+      inspect(
+        e,
+        content="缺少 BEGIN:VCALENDAR，不是有效的 iCalendar 文本",
+      )
+  }
+  match
+    parse_ics(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261226T090000\r\nDURATION:PP\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    ) {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="DURATION: 时长格式非法: PP")
+  }
+}
+
+///|
+test "ics: DURATION 推导结束时间（含跨日与全天）" {
+  let cal = parse_ics(
+    "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261228T233000\r\nDURATION:PT2H\r\nSUMMARY:夜聊\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261229\r\nDURATION:P3D\r\nSUMMARY:出差\r\nEND:VEVENT\r\nEND:VCALENDAR",
+  ).unwrap()
+  let e1 = cal.events[0]
+  match e1.end {
+    Some(t) => {
+      inspect(t.date.to_iso(), content="2026-12-29")
+      inspect(t.hour, content="1")
+      inspect(t.minute, content="30")
+    }
+    None => inspect("none", content="end")
+  }
+  let e2 = cal.events[1]
+  match e2.end {
+    Some(t) => {
+      inspect(t.date.to_iso(), content="2027-01-01")
+      inspect(t.hour, content="-1")
+    }
+    None => inspect("none", content="end")
+  }
+  inspect(opt_int_str(parse_duration_minutes("-PT1H30M")), content="-90")
+  inspect(opt_int_str(parse_duration_minutes("P1DT2H")), content="1560")
+  inspect(opt_int_str(parse_duration_minutes("P")), content="None")
+  inspect(opt_int_str(parse_duration_minutes("PT")), content="None")
+}
+
+///|
+test "ics: 缺少 UID 时导出仍保持唯一" {
+  let e : Event = {
+    uid: "",
+    summary: "无 UID",
+    description: "",
+    location: "",
+    start: { date: d("2026-12-30"), hour: 8, minute: 0, second: 0, utc: false, },
+    end: None,
+    rrule: None,
+    alarm_minutes: -1,
+  }
+  let cal : Calendar = { prodid: "", events: [e, e, e], }
+  let back = parse_ics(cal.to_ics()).unwrap()
+  inspect(back.prodid, content="-//X-DGL//ical 0.1.0//CN")
+  inspect(back.events.length(), content="3")
+  let u0 = back.events[0].uid
+  inspect(u0 != "", content="true")
+  inspect(u0 != back.events[1].uid, content="true")
+  inspect(back.events[1].uid != back.events[2].uid, content="true")
 }
 
 ///|
