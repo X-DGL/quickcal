@@ -1,0 +1,7 @@
+import {
+  "X-DGL/ical",
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")
