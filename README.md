@@ -3,7 +3,7 @@
 用 MoonBit 编写的 **iCalendar（RFC 5545）解析 / 序列化 / RRULE 重复规则展开** 库，附带一个可直接使用的命令行议程工具 `ical`。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-18%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-20%20passed-brightgreen.svg)](#测试)
 
 ```text
 $ moon run cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 10
@@ -36,11 +36,13 @@ $ moon run cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 
 
 - **解析 `.ics`**：解折折叠行（CRLF/LF + 空格/Tab）、属性与参数（含引号参数里的 `;` `:`）、文本反转义、DATE / DATE-TIME（含 `Z`）
 - **重复规则**：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`、`BYMONTHDAY`，按 `[from, to]` 区间展开
+- **结束时间**：`DTEND` 或 `DURATION`（`PT1H30M`、`P3D`…），缺省时定时日程默认 1 小时、全天日程默认次日
 - **闹钟**：读取 `VALARM / TRIGGER`（`-PT15M`、`-P1D`、`-PT1H30M`、`-P1W`…），换算成「提前 N 分钟」
+- **入口校验**：缺少 `BEGIN:VCALENDAR` 的文本直接报错，不静默返回空日历
 - **序列化**：生成合法的 `VCALENDAR`，文本转义、75 字节折行、CRLF 换行、`DTSTAMP` 自动生成
 - **错误处理**：`Result[T, String]` 返回可读错误（如 `DTSTART: 时间值日期不存在: 20260230`），不 panic
 - **CLI**：`ical events` 列出全部日程，`ical agenda` 按天展开议程
-- **测试**：18 个测试、300+ 处断言场景，覆盖跨年 / 闰年 / 每月 31 号 / 2 月 29 日 / 折行 / 转义 / 往返
+- **测试**：20 个测试、155 处断言，覆盖跨年 / 闰年 / 每月 31 号 / 2 月 29 日 / 折行 / 转义 / DURATION / 往返；`wasm-gc` 与 `js` 双后端各 20/20 通过
 
 ## 安装
 
@@ -123,9 +125,11 @@ CLI 通过 `moonbitlang/x/fs` 读文件，因此构建目标用 `wasm-gc`（`moo
 ## 测试
 
 ```bash
-moon test                      # 18 passed, 0 failed
-moon check --deny-warn         # 零告警
-moon fmt && git diff --exit-code
+moon test                              # 20 passed, 0 failed
+moon test --target wasm-gc            # 20 passed, 0 failed
+moon test --target js                 # 20 passed, 0 failed
+moon check --deny-warn                 # 零告警
+moon fmt && git diff --exit-code       # 无格式差异
 ```
 
 覆盖点：
@@ -136,14 +140,15 @@ moon fmt && git diff --exit-code
 | RRULE 解析 | 字段读取、字段顺序归一、缺少 FREQ、非法 FREQ/INTERVAL/BYDAY、未支持 BYMONTH 的明确报错 |
 | RRULE 展开 | DAILY（COUNT 从 DTSTART 起算、窗口截断不影响计数）、WEEKLY（BYDAY、间隔 2 周、DTSTART 当周早于起始日不计数）、MONTHLY（31 号跳过小月、BYMONTHDAY 多值）、YEARLY（2 月 29 日只在闰年） |
 | ICS 解析 | 解折（空格 / Tab 续行）、参数引号内的分号与冒号、文本转义往返、时间值（UTC / 本地 / 无秒 / DATE / 非法值）、TRIGGER（分钟 / 小时 / 天 / 周 / 绝对时间 / 垃圾输入） |
-| ICS 序列化 | 折行后每行 ≤ 75 UTF-8 字节、转义往返、默认结束时间（1 小时 / 次日）、再次序列化结构稳定 |
-| 错误处理 | 缺 DTSTART、2 月 30 日、非法 RRULE 都返回精确错误字符串 |
+| ICS 序列化 | 折行后每行 ≤ 75 UTF-8 字节、转义往返、默认结束时间（1 小时 / 次日）、缺 UID 时导出仍唯一、再次序列化结构稳定 |
+| DURATION | `PT2H` 跨日推导结束时间、`P3D` 全天、`-PT1H30M` 符号、`P`/`PT`/`PP` 非法输入拒绝 |
+| 错误处理 | 缺 VCALENDAR、缺 DTSTART、2 月 30 日、非法 RRULE / DURATION 都返回精确错误字符串 |
 
 ## 支持范围
 
 | 已支持 | 暂不支持（明确声明，避免误用） |
 |---|---|
-| VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 参数被忽略，按本地墙钟时间处理） |
+| VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 参数被忽略，按本地墙钟时间处理） |
 | DATE 与 DATE-TIME（浮动 / `Z`） | `RECURRENCE-ID` 例外实例、`RDATE`/`EXDATE` |
 | BYDAY（如 `MO,WE,FR`）、BYMONTHDAY | `BYDAY` 带序号（`2TU`、`-1FR`）、`BYSETPOS`、`BYMONTH`/`BYYEARDAY`/`BYWEEKNO` |
 | `VALARM/TRIGGER` 相对时长 | `VTODO`、`VJOURNAL`、`VFREEBUSY` |
@@ -159,11 +164,11 @@ ical/
 ├── util.mbt            # 字符串切分、trim、大小写、整数解析
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行解析、VEVENT/VALARM、Calendar 序列化
-├── ical_wbtest.mbt     # 白盒单元测试（18 个）
+├── ical_wbtest.mbt     # 白盒单元测试（20 个 / 155 处断言）
 ├── cmd/main/main.mbt   # ical CLI：events / agenda
 ├── sample/             # 示例 .ics
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录
-├── docs/查重报告.md     # 选题查重记录
+├── docs/               # 查重报告、验收对照表、CLI 演示输出（demo-*.txt）
 └── .github/workflows/  # CI：check --deny-warn + fmt + test(all targets, debug & release)
 ```
 

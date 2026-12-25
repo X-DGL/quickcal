@@ -11,6 +11,8 @@
 | VEVENT + RRULE(DAILY/WEEKLY/MONTHLY/YEARLY) | 覆盖日常日程 95% 的写法：每天吃药、每周健身、每月交租、每年生日 |
 | COUNT / UNTIL / INTERVAL / BYDAY / BYMONTHDAY | RFC 5545 里最常用且语义明确的限制项；都能用日期算术严格测试 |
 | VALARM/TRIGGER 相对时长 | 「提前 15 分钟」「提前 1 天」是日程里最需要被读取的提醒信息 |
+| DURATION | 很多客户端（如 Google Calendar 导出的部分事件）用 DTSTART + DURATION 而不是 DTEND；与 TRIGGER 共用同一套 ISO 8601 时长解析 |
+| 入口校验 BEGIN:VCALENDAR | 坏输入明确报错，而不是静默返回 0 个事件导致调用方误以为「日历是空的」 |
 | 解析 → 模型 → 序列化 往返 | 往返一致是最便宜的正确性证据，也方便调用方修改后写回 |
 | 错误返回 `Result[T, String]` | 库不应该因为一条坏数据 panic；错误要能定位到具体字段和原因 |
 
@@ -45,6 +47,9 @@ cmd/main   —— 依赖库 + core/env + x/fs：命令行
 7. **折行按 UTF-8 字节数（≤75）而不是字符数**，中文日程描述不会生成超长物理行；续行以一个空格开头。
 8. **CLI 默认 `--from` 取 UTC 今天**，与库的「无时区墙钟」立场一致，避免在文档里暗示库处理了本地时区。
 9. **Valarm 多闹钟只取第一个 TRIGGER**，`-1` 表示无提醒；`0` 表示准时或绝对时间触发器。
+10. **DURATION 与 VALARM/TRIGGER 共用一个带符号时长解析器** `parse_duration_minutes`（`P[nW][nD][T[nH][nM][nS]]`）；DTEND 优先于 DURATION，全量解析为空（`P`、`PT`）拒绝而不是当成 0。
+11. **导出的兜底 UID 用「时间戳 + 事件序号」**，同一秒导出多个无 UID 事件不会互相撞 UID。
+12. **`parse_ics` 要求出现 `BEGIN:VCALENDAR`**；只有零散 VEVENT 片段的文本会被拒绝，避免把任意文本解析成「空日历」成功。
 
 ## 4. AI 使用披露
 
@@ -63,7 +68,10 @@ cmd/main   —— 依赖库 + core/env + x/fs：命令行
 
 ```
 $ moon test
-Total tests: 18, passed: 18, failed: 0.
+Total tests: 20, passed: 20, failed: 0.
+
+$ moon test --target wasm-gc / --target js
+各 20 passed, 0 failed（20 个测试 / 155 处断言）
 
 $ moon check --deny-warn
 Finished. moon: ran 6 tasks, now up to date
@@ -85,7 +93,7 @@ $ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2
 
 ## 6. 已知限制与路线图
 
-- 0.2：`EXDATE` / `RECURRENCE-ID`（改期）、`BYDAY` 序号（`2TU`、`-1FR`）、`BYMONTH`
+- 0.2：`EXDATE` / `RECURRENCE-ID`（改期）、`BYDAY` 序号（`2TU`、`-1FR`）、`BYMONTH`、多 VALARM 全部保留
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
 - 性能：大文件（万级 VEVENT）的一次性解析与按天索引；当前 `dates_between` 每次从 DTSTART 顺序推演，适合个人日历规模
