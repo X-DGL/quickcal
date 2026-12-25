@@ -1,5 +1,5 @@
 import {
-  "X-DGL/ical",
+  "X-DGL/quickcal" @ical,
   "moonbitlang/core/env",
   "moonbitlang/x/fs",
 }

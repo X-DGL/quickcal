@@ -1,5 +1,6 @@
-// ical CLI：读取 .ics 文件，打印全部日程或指定区间的议程。
-// 用法：
+// quickcal CLI：中文一句话 → 日程；以及 .ics 文件的 events / agenda 查看。
+//   moon run cmd/main -- quick "每周一 9:00 健身" --today 2026-12-26 --count 3
+//   moon run cmd/main -- quick "明天下午3点 开会" --ics
 //   moon run cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 7
 //   moon run cmd/main -- events sample/birthday-week.ics
 
@@ -183,6 +184,117 @@ fn cmd_agenda(cal : @ical.Calendar, from : @ical.Date, days : Int32) -> Unit {
 }
 
 ///|
+fn quick_repeat_label(q : @ical.QuickEvent) -> String {
+  match q.to_rrule() {
+    None => "不重复"
+    Some(r) => {
+      let base = match q.repeat {
+        Once => "不重复"
+        Daily => "每天"
+        Weekly => "每周"
+        Monthly => "每月"
+        Yearly => "每年"
+      }
+      base + "（RRULE: " + r.to_value() + "）"
+    }
+  }
+}
+
+///|
+fn cmd_quick(args : Array[String]) -> Unit {
+  let mut today = today_utc()
+  let mut count = 3
+  let mut show_ics = false
+  let parts : Array[String] = []
+  let mut i = 2
+  let mut bad = false
+  while i < args.length() {
+    let a = args[i]
+    if a == "--today" && i + 1 < args.length() {
+      match @ical.parse_iso_date(args[i + 1]) {
+        Some(d) => today = d
+        None => {
+          println("--today 日期非法（应为 YYYY-MM-DD）: " + args[i + 1])
+          bad = true
+        }
+      }
+      i += 2
+    } else if a == "--count" && i + 1 < args.length() {
+      match to_int(args[i + 1]) {
+        Some(n) if n >= 1 && n <= 20 => count = n
+        _ => {
+          println("--count 需要 1–20 的整数")
+          bad = true
+        }
+      }
+      i += 2
+    } else if a == "--ics" {
+      show_ics = true
+      i += 1
+    } else if a == "--today" || a == "--count" {
+      println(a + " 缺少参数")
+      bad = true
+      i += 1
+    } else {
+      parts.push(a)
+      i += 1
+    }
+  }
+  if bad {
+    @env.exit(1)
+    return
+  }
+  if parts.length() == 0 {
+    println(
+      "quick 需要一句话，例如：quickcal quick \"明天下午3点 开会\"",
+    )
+    @env.exit(1)
+    return
+  }
+  let text = parts.join(" ")
+  let q = @ical.parse_quick_add(text, today)
+  let hm = if q.hour < 0 {
+    "全天"
+  } else {
+    @ical.pad2(q.hour) + ":" + @ical.pad2(q.minute)
+  }
+  let ds = q.date.to_iso() + " " + weekday_cn(q.date.weekday())
+  println("输入: " + text)
+  println("标题: " + q.title)
+  println(
+    "开始: " +
+    ds +
+    (if q.hour < 0 { "（全天）" } else { " " + hm }) +
+    "（今天=" +
+    today.to_iso() +
+    "）",
+  )
+  println("重复: " + quick_repeat_label(q))
+  let ev = q.to_event()
+  let horizon = today.add_days(366 * 5)
+  let occ = ev.dates_between(today, horizon)
+  println("未来 " + count.to_string() + " 次:")
+  let mut k = 0
+  while k < count && k < occ.length() {
+    let od = occ[k]
+    println(
+      "  " +
+      (k + 1).to_string() +
+      ". " +
+      od.to_iso() +
+      " " +
+      weekday_cn(od.weekday()) +
+      (if q.hour < 0 { " 全天" } else { " " + hm }),
+    )
+    k += 1
+  }
+  if show_ics {
+    println("")
+    println(@ical.quick_to_ics(text, today))
+  }
+}
+
+///|
 fn main {
   let args = @env.args()
   if args.length() < 2 {
@@ -192,6 +304,10 @@ fn main {
   let cmd = args[1]
   if cmd == "help" || cmd == "--help" || cmd == "-h" {
     usage()
+    return
+  }
+  if cmd == "quick" {
+    cmd_quick(args)
     return
   }
   if cmd != "agenda" && cmd != "events" {

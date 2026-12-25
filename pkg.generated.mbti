@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "X-DGL/ical"
+package "X-DGL/quickcal"
 
 // Values
 pub fn civil_from_days(Int32) -> Date
@@ -26,7 +26,11 @@ pub fn parse_ics(String) -> Result[Calendar, String]
 
 pub fn parse_iso_date(String) -> Date?
 
+pub fn parse_quick_add(String, Date) -> QuickEvent
+
 pub fn parse_time_value(String, Bool) -> Result[Time, String]
+
+pub fn quick_to_ics(String, Date) -> String
 
 pub fn unescape_text(String) -> String
 
@@ -84,6 +88,26 @@ pub struct Prop {
   value : String
 }
 pub fn Prop::param(Self, String) -> String?
+
+#derive(Eq)
+pub struct QuickEvent {
+  title : String
+  date : Date
+  hour : Int32
+  minute : Int32
+  repeat : Repeat
+}
+pub fn QuickEvent::to_event(Self) -> Event
+pub fn QuickEvent::to_rrule(Self) -> Rrule?
+
+#derive(Eq)
+pub enum Repeat {
+  Once
+  Daily
+  Weekly
+  Monthly
+  Yearly
+}
 
 #derive(Eq)
 pub struct Rrule {
