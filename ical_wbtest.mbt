@@ -1,0 +1,560 @@
+// 白盒单元测试（可访问包内私有函数）。运行：moon test
+
+///|
+fn iso_list(ds : Array[Date]) -> String {
+  let parts : Array[String] = []
+  for d in ds {
+    parts.push(d.to_iso())
+  }
+  parts.join(",")
+}
+
+///|
+fn opt_str(o : String?) -> String {
+  match o {
+    Some(x) => x
+    None => "None"
+  }
+}
+
+///|
+fn ints_join(a : Array[Int32]) -> String {
+  let parts : Array[String] = []
+  for x in a {
+    parts.push(x.to_string())
+  }
+  parts.join(",")
+}
+
+///|
+fn opt_int_str(o : Int32?) -> String {
+  match o {
+    Some(x) => x.to_string()
+    None => "None"
+  }
+}
+
+///|
+fn starts_with_str(s : String, p : String) -> Bool {
+  let cs = s.to_array()
+  let ps = p.to_array()
+  if cs.length() < ps.length() {
+    return false
+  }
+  let mut i = 0
+  while i < ps.length() {
+    if cs[i] != ps[i] {
+      return false
+    }
+    i += 1
+  }
+  true
+}
+
+///|
+fn physical_lines(text : String) -> Array[String] {
+  let out : Array[String] = []
+  for part in str_split(text, '\n') {
+    let cs = part.to_array()
+    let n = cs.length()
+    let m = if n > 0 && cs[n - 1] == '\r' { n - 1 } else { n }
+    let sb = StringBuilder()
+    let mut i = 0
+    while i < m {
+      sb.write(cs[i])
+      i += 1
+    }
+    let line = sb.to_string()
+    if line != "" {
+      out.push(line)
+    }
+  }
+  out
+}
+
+///|
+fn d(iso : String) -> Date {
+  match parse_iso_date(iso) {
+    Some(x) => x
+    None => { year: 1, month: 1, day: 1, }
+  }
+}
+
+///|
+test "date: 星期与基准日" {
+  inspect(d("2026-12-26").weekday(), content="6")
+  inspect(d("2026-12-21").weekday(), content="1")
+  inspect(d("1970-01-01").weekday(), content="4")
+  inspect(d("2026-12-26").to_days(), content="20813")
+  inspect(d("2000-01-01").to_days(), content="10957")
+}
+
+///|
+test "date: 加减天数与闰年" {
+  inspect(d("2026-12-31").add_days(1).to_iso(), content="2027-01-01")
+  inspect(d("2024-02-28").add_days(1).to_iso(), content="2024-02-29")
+  inspect(d("2026-02-28").add_days(1).to_iso(), content="2026-03-01")
+  inspect(d("2000-02-28").add_days(1).to_iso(), content="2000-02-29")
+  inspect(d("1900-02-28").add_days(1).to_iso(), content="1900-03-01")
+  inspect(days_in_month(2024, 2), content="29")
+  inspect(days_in_month(2026, 2), content="28")
+}
+
+///|
+test "date: 60 年逐日往返一致" {
+  let mut cur = d("1990-01-01")
+  let mut bad = 0
+  for _i in 0..<21915 {
+    let back = cur.to_days() |> from_days
+    if back.to_iso() != cur.to_iso() {
+      bad += 1
+    }
+    cur = cur.add_days(1)
+  }
+  inspect(bad, content="0")
+}
+
+///|
+test "date: 解析与格式化" {
+  inspect(d("2026-12-26").to_basic(), content="20261226")
+  inspect(parse_iso_date("2026-02-30") is None, content="true")
+  inspect(parse_iso_date("2026-13-01") is None, content="true")
+  inspect(
+    parse_iso_date("2026-12-26") is Some(x) && x.to_iso() == "2026-12-26",
+    content="true",
+  )
+  inspect(
+    parse_basic_date("20261226") is Some(x) && x.to_iso() == "2026-12-26",
+    content="true",
+  )
+  inspect(parse_basic_date("20261") is None, content="true")
+  inspect(parse_basic_date("20261301") is None, content="true")
+  inspect({ year: 2026, month: 12, day: 26, }.is_valid(), content="true")
+  inspect({ year: 2026, month: 2, day: 29, }.is_valid(), content="false")
+}
+
+///|
+test "rrule: 解析字段与错误" {
+  let rr = Rrule::parse("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,MO;COUNT=5")
+  match rr {
+    Ok(r) => {
+      inspect(r.freq == Weekly, content="true")
+      inspect(r.interval, content="2")
+      inspect(r.count, content="5")
+      inspect(ints_join(r.byday), content="1,5")
+      inspect(
+        r.to_value(),
+        content="FREQ=WEEKLY;INTERVAL=2;COUNT=5;BYDAY=MO,FR",
+      )
+    }
+    Err(_) => inspect("err", content="ok")
+  }
+  match Rrule::parse("FREQ=DAILY;UNTIL=20261231T235959Z") {
+    Ok(r) =>
+      inspect(r.until is Some(u) && u.to_iso() == "2026-12-31", content="true")
+    Err(_) => inspect("err", content="ok")
+  }
+  match Rrule::parse("INTERVAL=2") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="RRULE 缺少 FREQ")
+  }
+  match Rrule::parse("FREQ=HOURLY") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="不支持的 FREQ: HOURLY")
+  }
+  match Rrule::parse("FREQ=DAILY;INTERVAL=0") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="INTERVAL 必须为正整数: 0")
+  }
+  match Rrule::parse("FREQ=WEEKLY;BYDAY=XX") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="不支持的 BYDAY 项: XX")
+  }
+  match Rrule::parse("FREQ=YEARLY;BYMONTH=3") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="暂不支持 BYMONTH")
+  }
+}
+
+///|
+test "rrule: DAILY 展开" {
+  let r1 = Rrule::parse("FREQ=DAILY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r1.expand(d("2026-12-26"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-12-26,2026-12-27,2026-12-28",
+  )
+  let r2 = Rrule::parse("FREQ=DAILY;INTERVAL=2").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-12-26"), d("2026-12-28"), d("2027-01-02"))),
+    content="2026-12-28,2026-12-30,2027-01-01",
+  )
+  let r3 = Rrule::parse("FREQ=DAILY;UNTIL=20261228").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-12-26"), d("2026-12-01"), d("2027-12-31"))),
+    content="2026-12-26,2026-12-27,2026-12-28",
+  )
+  // COUNT 从 DTSTART 起算：窗口截断不影响计数
+  let r4 = Rrule::parse("FREQ=DAILY;COUNT=5").unwrap()
+  inspect(
+    iso_list(r4.expand(d("2026-12-26"), d("2026-12-28"), d("2027-12-31"))),
+    content="2026-12-28,2026-12-29,2026-12-30",
+  )
+  // 窗口内没有发生
+  inspect(
+    iso_list(r1.expand(d("2026-12-26"), d("2027-06-01"), d("2027-06-30"))),
+    content="",
+  )
+}
+
+///|
+test "rrule: WEEKLY 展开（含 BYDAY 与间隔）" {
+  let r1 = Rrule::parse("FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=5").unwrap()
+  inspect(
+    iso_list(r1.expand(d("2026-12-21"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-12-21,2026-12-23,2026-12-25,2026-12-28,2026-12-30",
+  )
+  let r2 = Rrule::parse("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-12-21"), d("2026-12-21"), d("2027-01-15"))),
+    content="2026-12-21,2026-12-23,2026-12-25,2027-01-04,2027-01-06,2027-01-08",
+  )
+  // 没有 BYDAY：沿用 DTSTART 的星期
+  let r3 = Rrule::parse("FREQ=WEEKLY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-12-26"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-12-26,2027-01-02,2027-01-09",
+  )
+  // DTSTART 当周早于起始日的 BYDAY 不发生也不计数
+  let r4 = Rrule::parse("FREQ=WEEKLY;BYDAY=MO,FR;COUNT=3").unwrap()
+  inspect(
+    iso_list(r4.expand(d("2026-12-26"), d("2026-12-01"), d("2027-12-31"))),
+    content="2026-12-28,2027-01-01,2027-01-04",
+  )
+}
+
+///|
+test "rrule: MONTHLY 展开（31 号跳过小月）" {
+  let r1 = Rrule::parse("FREQ=MONTHLY;COUNT=4").unwrap()
+  inspect(
+    iso_list(r1.expand(d("2026-01-31"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-01-31,2026-03-31,2026-05-31,2026-07-31",
+  )
+  let r2 = Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=1,15;COUNT=5").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-12-26"), d("2026-01-01"), d("2027-12-31"))),
+    content="2027-01-01,2027-01-15,2027-02-01,2027-02-15,2027-03-01",
+  )
+  let r3 = Rrule::parse("FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=10").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-11-10"), d("2026-11-01"), d("2027-06-01"))),
+    content="2026-11-10,2027-01-10,2027-03-10,2027-05-10",
+  )
+}
+
+///|
+test "rrule: YEARLY 展开（2 月 29 日只在闰年）" {
+  let r1 = Rrule::parse("FREQ=YEARLY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r1.expand(d("2024-02-29"), d("2024-01-01"), d("2040-12-31"))),
+    content="2024-02-29,2028-02-29,2032-02-29",
+  )
+  let r2 = Rrule::parse("FREQ=YEARLY;INTERVAL=2").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-10-01"), d("2026-01-01"), d("2031-12-31"))),
+    content="2026-10-01,2028-10-01,2030-10-01",
+  )
+  let r3 = Rrule::parse("FREQ=YEARLY;UNTIL=20281231").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-03-05"), d("2026-01-01"), d("2030-12-31"))),
+    content="2026-03-05,2027-03-05,2028-03-05",
+  )
+}
+
+///|
+test "ics: 解折与折行" {
+  let text = "BEGIN:VEVENT\r\nDESCRIPTION:第一行\r\n 续行内容\r\n\tTab 续行\r\nSUMMARY:标题\r\nEND:VEVENT"
+  let lines = unfold_lines(text)
+  inspect(lines.length(), content="4")
+  inspect(lines[1], content="DESCRIPTION:第一行续行内容Tab 续行")
+  let folded = fold_line(
+    "DESCRIPTION:一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+  )
+  inspect(folded.contains("\r\n "), content="true")
+  // 折行后每一物理行不超过 75 字节
+  let cs = folded.to_array()
+  let mut max_bytes = 0
+  let mut cur_bytes = 0
+  let mut i = 0
+  while i < cs.length() {
+    if cs[i] == '\r' && i + 1 < cs.length() && cs[i + 1] == '\n' {
+      if cur_bytes > max_bytes {
+        max_bytes = cur_bytes
+      }
+      cur_bytes = 0
+      i += 2
+    } else {
+      cur_bytes += byte_len(cs[i])
+      i += 1
+    }
+  }
+  if cur_bytes > max_bytes {
+    max_bytes = cur_bytes
+  }
+  inspect(max_bytes <= 75, content="true")
+}
+
+///|
+test "ics: 文本转义与反转义" {
+  let s = "周会; 带, 逗号\\反斜杠\n第二行"
+  let e = escape_text(s)
+  inspect(e, content="周会\\; 带\\, 逗号\\\\反斜杠\\n第二行")
+  inspect(unescape_text(e), content=s)
+}
+
+///|
+test "ics: 内容行解析（参数、引号、冒号）" {
+  let p1 = parse_content_line("DTSTART;TZID=Asia/Shanghai:20261226T093000").unwrap()
+  inspect(p1.name, content="DTSTART")
+  inspect(p1.value, content="20261226T093000")
+  inspect(opt_str(p1.param("TZID")), content="Asia/Shanghai")
+  let p2 = parse_content_line(
+    "ATTENDEE;CN=\"Doe, John; Jr\";ROLE=REQ-PARTICIPANT:mailto:john@example.com",
+  ).unwrap()
+  inspect(p2.name, content="ATTENDEE")
+  inspect(opt_str(p2.param("CN")), content="Doe, John; Jr")
+  inspect(opt_str(p2.param("ROLE")), content="REQ-PARTICIPANT")
+  inspect(p2.value, content="mailto:john@example.com")
+  inspect(parse_content_line("no colon here") is None, content="true")
+  inspect(parse_content_line(":no name") is None, content="true")
+}
+
+///|
+test "ics: 时间值解析" {
+  let t1 = parse_time_value("20261226T093000Z", false).unwrap()
+  inspect(t1.hour, content="9")
+  inspect(t1.minute, content="30")
+  inspect(t1.second, content="0")
+  inspect(t1.utc, content="true")
+  let t2 = parse_time_value("20261226", false).unwrap()
+  inspect(t2.hour, content="-1")
+  let t3 = parse_time_value("20261226T0930", false).unwrap()
+  inspect(t3.minute, content="30")
+  let t4 = parse_time_value("20261226T093000", true).unwrap()
+  inspect(t4.hour, content="-1")
+  inspect(parse_time_value("20260230", false) is Err(_), content="true")
+  inspect(parse_time_value("20261226T250000", false) is Err(_), content="true")
+  inspect(parse_time_value("20261226X093000", false) is Err(_), content="true")
+  inspect(parse_time_value("20261226Z", false) is Err(_), content="true")
+}
+
+///|
+test "ics: TRIGGER 时长" {
+  inspect(opt_int_str(parse_trigger_minutes("-PT15M")), content="15")
+  inspect(opt_int_str(parse_trigger_minutes("-P1D")), content="1440")
+  inspect(opt_int_str(parse_trigger_minutes("-PT1H30M")), content="90")
+  inspect(opt_int_str(parse_trigger_minutes("-P1W")), content="10080")
+  inspect(opt_int_str(parse_trigger_minutes("PT5M")), content="0")
+  inspect(opt_int_str(parse_trigger_minutes("-PT30S")), content="0")
+  inspect(opt_int_str(parse_trigger_minutes("garbage")), content="None")
+  inspect(opt_int_str(parse_trigger_minutes("20261226T093000Z")), content="0")
+}
+
+///|
+fn sample_ics() -> String {
+  let lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Test//CN", "BEGIN:VEVENT", "UID:ev-1@example.com",
+    "DTSTART;TZID=Asia/Shanghai:20261228T093000", "DTEND;TZID=Asia/Shanghai:20261228T103000",
+    "SUMMARY:项目周会\\, 带规划", "DESCRIPTION:第一行\\n第二行长文本用于测试折行与反转义\\; 带分号",
+    " \t续行", "LOCATION:会议室 A", "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO",
+    "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M", "END:VALARM", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:ev-2@example.com", "DTSTART;VALUE=DATE:20261229", "SUMMARY:生日",
+    "RRULE:FREQ=YEARLY", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P1D", "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ]
+  lines.join("\r\n")
+}
+
+///|
+test "ics: 解析完整样例" {
+  let cal = parse_ics(sample_ics()).unwrap()
+  inspect(cal.prodid, content="-//Test//CN")
+  inspect(cal.events.length(), content="2")
+  let e1 = cal.events[0]
+  inspect(e1.uid, content="ev-1@example.com")
+  inspect(e1.summary, content="项目周会, 带规划")
+  inspect(e1.location, content="会议室 A")
+  inspect(
+    e1.description.contains(
+      "第二行长文本用于测试折行与反转义; 带分号",
+    ),
+    content="true",
+  )
+  inspect(e1.start.date.to_iso(), content="2026-12-28")
+  inspect(e1.start.hour, content="9")
+  inspect(e1.start.minute, content="30")
+  inspect(e1.start.utc, content="false")
+  inspect(e1.alarm_minutes, content="15")
+  inspect(
+    e1.rrule is Some(r) && r.freq == Weekly && ints_join(r.byday) == "1",
+    content="true",
+  )
+  match e1.end {
+    Some(t) => inspect(t.hour, content="10")
+    None => inspect("none", content="end")
+  }
+  let e2 = cal.events[1]
+  inspect(e2.start.hour, content="-1")
+  inspect(e2.start.date.to_iso(), content="2026-12-29")
+  inspect(e2.alarm_minutes, content="1440")
+  inspect(e2.rrule is Some(r) && r.freq == Yearly, content="true")
+  // 发生日期：周会每周一
+  inspect(
+    e1.dates_between(d("2026-12-01"), d("2027-01-15")).length(),
+    content="3",
+  )
+  inspect(
+    iso_list(e1.dates_between(d("2026-12-01"), d("2027-01-15"))),
+    content="2026-12-28,2027-01-04,2027-01-11",
+  )
+  inspect(
+    iso_list(e2.dates_between(d("2026-01-01"), d("2029-12-31"))),
+    content="2026-12-29,2027-12-29,2028-12-29,2029-12-29",
+  )
+}
+
+///|
+test "ics: 错误输入给出明确错误" {
+  match
+    parse_ics(
+      "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:无时间\r\nEND:VEVENT\r\nEND:VCALENDAR",
+    ) {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="VEVENT 缺少 DTSTART")
+  }
+  match parse_ics("BEGIN:VEVENT\r\nDTSTART:20260230\r\nEND:VEVENT") {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="DTSTART: 时间值日期不存在: 20260230")
+  }
+  match
+    parse_ics(
+      "BEGIN:VEVENT\r\nDTSTART:20261226\r\nSUMMARY:a\r\nRRULE:FREQ=HOURLY\r\nEND:VEVENT",
+    ) {
+    Ok(_) => inspect("ok", content="err")
+    Err(e) => inspect(e, content="RRULE: 不支持的 FREQ: HOURLY")
+  }
+}
+
+///|
+test "ics: 生成并往返（含折行、转义、重复、提醒）" {
+  let ev1 : Event = {
+    uid: "rt-1@x",
+    summary: "周会; 带, 逗号\\斜杠",
+    description: "第一行\n第二行 这是一段足够长的描述文字用来验证超过七十五个 UTF-8 字节之后会被正确折行并在解析时还原成同一段文本",
+    location: "线上",
+    start: {
+      date: d("2026-12-28"),
+      hour: 9,
+      minute: 30,
+      second: 0,
+      utc: false,
+    },
+    end: Some({
+      date: d("2026-12-28"),
+      hour: 10,
+      minute: 30,
+      second: 0,
+      utc: false,
+    }),
+    rrule: Some(
+      Rrule::parse("FREQ=WEEKLY;INTERVAL=2;COUNT=5;BYDAY=MO,WE").unwrap(),
+    ),
+    alarm_minutes: 15,
+  }
+  let ev2 : Event = {
+    uid: "rt-2@x",
+    summary: "生日",
+    description: "",
+    location: "",
+    start: {
+      date: d("2026-12-29"),
+      hour: -1,
+      minute: 0,
+      second: 0,
+      utc: false,
+    },
+    end: None,
+    rrule: Some(Rrule::parse("FREQ=YEARLY").unwrap()),
+    alarm_minutes: 1440,
+  }
+  let cal : Calendar = { prodid: "-//X-DGL//ical//CN", events: [ev1, ev2], }
+  let text = cal.to_ics()
+  // 每行不超过 75 字节
+  let lines = physical_lines(text)
+  let mut too_long = 0
+  for l in lines {
+    let mut bytes = 0
+    for c in l.to_array() {
+      bytes += byte_len(c)
+    }
+    if bytes > 75 {
+      too_long += 1
+    }
+  }
+  inspect(too_long, content="0")
+  let back = parse_ics(text).unwrap()
+  inspect(back.events.length(), content="2")
+  let b1 = back.events[0]
+  inspect(b1.summary == ev1.summary, content="true")
+  inspect(b1.description == ev1.description, content="true")
+  inspect(b1.location, content="线上")
+  inspect(b1.start.date.to_iso(), content="2026-12-28")
+  inspect(b1.start.hour, content="9")
+  inspect(b1.alarm_minutes, content="15")
+  inspect(b1.rrule == ev1.rrule, content="true")
+  inspect(b1.end is Some(t) && t.hour == 10 && t.minute == 30, content="true")
+  let b2 = back.events[1]
+  inspect(b2.start.hour, content="-1")
+  inspect(b2.start.date.to_iso(), content="2026-12-29")
+  inspect(b2.rrule == ev2.rrule, content="true")
+  inspect(b2.alarm_minutes, content="1440")
+  // 没有 DTEND 的全天日程默认结束于次日
+  inspect(text.contains("DTEND;VALUE=DATE:20261230"), content="true")
+  // 结构稳定：再序列化一次应与第一次完全相同（DTSTAMP 在同一秒内不变，用前缀行比较替代）
+  let back_text = back.to_ics()
+  let a = physical_lines(text)
+  let b = physical_lines(back_text)
+  inspect(a.length(), content=b.length().to_string())
+  let mut diff = 0
+  let mut i = 0
+  while i < a.length() {
+    if !(starts_with_str(a[i], "DTSTAMP") || starts_with_str(b[i], "DTSTAMP")) {
+      if a[i] != b[i] {
+        diff += 1
+      }
+    }
+    i += 1
+  }
+  inspect(diff, content="0")
+}
+
+///|
+test "ics: 单次日程日期窗口" {
+  let ev : Event = {
+    uid: "",
+    summary: "单次",
+    description: "",
+    location: "",
+    start: { date: d("2026-12-26"), hour: 8, minute: 0, second: 0, utc: false, },
+    end: None,
+    rrule: None,
+    alarm_minutes: -1,
+  }
+  inspect(
+    iso_list(ev.dates_between(d("2026-12-26"), d("2026-12-26"))),
+    content="2026-12-26",
+  )
+  inspect(
+    iso_list(ev.dates_between(d("2026-12-27"), d("2026-12-31"))),
+    content="",
+  )
+}

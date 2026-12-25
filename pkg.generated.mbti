@@ -1,0 +1,112 @@
+// Generated file, DON'T EDIT IT
+package "X-DGL/ical"
+
+// Values
+pub fn civil_from_days(Int32) -> Date
+
+pub fn days_from_civil(Int32, Int32, Int32) -> Int32
+
+pub fn days_in_month(Int32, Int32) -> Int32
+
+pub fn escape_text(String) -> String
+
+pub fn fold_line(String) -> String
+
+pub fn from_days(Int32) -> Date
+
+pub fn is_leap(Int32) -> Bool
+
+pub fn pad2(Int32) -> String
+
+pub fn parse_basic_date(String) -> Date?
+
+pub fn parse_content_line(String) -> Prop?
+
+pub fn parse_ics(String) -> Result[Calendar, String]
+
+pub fn parse_iso_date(String) -> Date?
+
+pub fn parse_time_value(String, Bool) -> Result[Time, String]
+
+pub fn unescape_text(String) -> String
+
+pub fn unfold_lines(String) -> Array[String]
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub struct Calendar {
+  prodid : String
+  events : Array[Event]
+}
+pub fn Calendar::to_ics(Self) -> String
+
+#derive(Eq)
+pub struct Date {
+  year : Int32
+  month : Int32
+  day : Int32
+}
+pub fn Date::add_days(Self, Int32) -> Self
+pub fn Date::days_in_month(Self) -> Int32
+pub fn Date::is_valid(Self) -> Bool
+pub fn Date::new(Int32, Int32, Int32) -> Self
+pub fn Date::to_basic(Self) -> String
+pub fn Date::to_days(Self) -> Int32
+pub fn Date::to_iso(Self) -> String
+pub fn Date::weekday(Self) -> Int32
+
+#derive(Eq)
+pub struct Event {
+  uid : String
+  summary : String
+  description : String
+  location : String
+  start : Time
+  end : Time?
+  rrule : Rrule?
+  alarm_minutes : Int32
+}
+pub fn Event::dates_between(Self, Date, Date) -> Array[Date]
+
+#derive(Eq)
+pub enum Freq {
+  Daily
+  Weekly
+  Monthly
+  Yearly
+}
+
+pub struct Prop {
+  name : String
+  params : Array[(String, String)]
+  value : String
+}
+pub fn Prop::param(Self, String) -> String?
+
+#derive(Eq)
+pub struct Rrule {
+  freq : Freq
+  interval : Int32
+  count : Int32
+  until : Date?
+  byday : Array[Int32]
+  bymonthday : Array[Int32]
+}
+pub fn Rrule::expand(Self, Date, Date, Date) -> Array[Date]
+pub fn Rrule::parse(String) -> Result[Self, String]
+pub fn Rrule::to_value(Self) -> String
+
+#derive(Eq)
+pub struct Time {
+  date : Date
+  hour : Int32
+  minute : Int32
+  second : Int32
+  utc : Bool
+}
+
+// Type aliases
+
+// Traits
