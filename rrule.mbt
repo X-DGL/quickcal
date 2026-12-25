@@ -1,0 +1,388 @@
+// RFC 5545 RRULE：解析 + 发生日期展开。
+// 支持 FREQ(DAILY/WEEKLY/MONTHLY/YEARLY)、INTERVAL、COUNT、UNTIL、BYDAY、BYMONTHDAY。
+// 约定：一周从周一开始（WKST=MO），星期编号 0=周日 … 6=周六，与 Date::weekday 一致。
+
+///|
+#derive(Eq)
+pub enum Freq {
+  Daily
+  Weekly
+  Monthly
+  Yearly
+}
+
+///|
+#derive(Eq)
+pub struct Rrule {
+  freq : Freq
+  interval : Int32
+  count : Int32
+  until : Date?
+  byday : Array[Int32]
+  bymonthday : Array[Int32]
+}
+
+///|
+/// 解析 RRULE 属性值（不含 "RRULE:" 前缀），如 "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"。
+pub fn Rrule::parse(value : String) -> Result[Rrule, String] {
+  let mut freq : Freq? = None
+  let mut interval = 1
+  let mut count = 0
+  let mut until : Date? = None
+  let byday : Array[Int32] = []
+  let bymonthday : Array[Int32] = []
+  for raw_part in str_split(value, ';') {
+    let part = trim_ascii(raw_part)
+    if part == "" {
+      continue
+    }
+    match split_once(upper_ascii(part), '=') {
+      None => return Err("RRULE 片段缺少 '=': " + part)
+      Some(kv) => {
+        let key = trim_ascii(kv.0)
+        let val = trim_ascii(kv.1)
+        match key {
+          "FREQ" =>
+            match val {
+              "DAILY" => freq = Some(Daily)
+              "WEEKLY" => freq = Some(Weekly)
+              "MONTHLY" => freq = Some(Monthly)
+              "YEARLY" => freq = Some(Yearly)
+              _ => return Err("不支持的 FREQ: " + val)
+            }
+          "INTERVAL" =>
+            match parse_int_opt(val) {
+              Some(n) if n >= 1 => interval = n
+              _ => return Err("INTERVAL 必须为正整数: " + val)
+            }
+          "COUNT" =>
+            match parse_int_opt(val) {
+              Some(n) if n >= 1 => count = n
+              _ => return Err("COUNT 必须为正整数: " + val)
+            }
+          "UNTIL" => {
+            let ds = if val.length() > 8 { val[:8].to_owned() } else { val }
+            match parse_basic_date(ds) {
+              Some(d) => until = Some(d)
+              None => return Err("UNTIL 日期非法: " + val)
+            }
+          }
+          "BYDAY" =>
+            for wd_raw in str_split(val, ',') {
+              match weekday_from_code(trim_ascii(wd_raw)) {
+                Some(w) => if !byday.contains(w) { byday.push(w) }
+                None => return Err("不支持的 BYDAY 项: " + wd_raw)
+              }
+            }
+          "BYMONTHDAY" =>
+            for md_raw in str_split(val, ',') {
+              match parse_int_opt(trim_ascii(md_raw)) {
+                Some(d) if d >= 1 && d <= 31 =>
+                  if !bymonthday.contains(d) {
+                    bymonthday.push(d)
+                  }
+                _ => return Err("BYMONTHDAY 非法: " + md_raw)
+              }
+            }
+          // 已知但未实现的扩展关键字，宽容忽略
+          "WKST" => ()
+          "BYMONTH"
+          | "BYSETPOS"
+          | "BYHOUR"
+          | "BYMINUTE"
+          | "BYYEARDAY"
+          | "BYWEEKNO" => return Err("暂不支持 " + key)
+          _ => ()
+        }
+      }
+    }
+  }
+  match freq {
+    None => Err("RRULE 缺少 FREQ")
+    Some(f) => {
+      let rr : Rrule = {
+        freq: f,
+        interval,
+        count,
+        until,
+        byday: sort_ints(byday),
+        bymonthday: sort_ints(bymonthday),
+      }
+      Ok(rr)
+    }
+  }
+}
+
+///|
+fn weekday_from_code(code : String) -> Int32? {
+  match code {
+    "SU" => Some(0)
+    "MO" => Some(1)
+    "TU" => Some(2)
+    "WE" => Some(3)
+    "TH" => Some(4)
+    "FR" => Some(5)
+    "SA" => Some(6)
+    _ => None
+  }
+}
+
+///|
+fn weekday_code(w : Int32) -> String {
+  match w {
+    0 => "SU"
+    1 => "MO"
+    2 => "TU"
+    3 => "WE"
+    4 => "TH"
+    5 => "FR"
+    _ => "SA"
+  }
+}
+
+///|
+fn sort_ints(a : Array[Int32]) -> Array[Int32] {
+  let out = a.copy()
+  let mut i = 1
+  while i < out.length() {
+    let v = out[i]
+    let mut j = i - 1
+    while j >= 0 && out[j] > v {
+      out[j + 1] = out[j]
+      j -= 1
+    }
+    out[j + 1] = v
+    i += 1
+  }
+  out
+}
+
+///|
+/// 序列化为 RRULE 属性值（不含 "RRULE:"）。
+pub fn Rrule::to_value(self : Rrule) -> String {
+  let sb = StringBuilder()
+  sb.write("FREQ=")
+  sb.write(
+    match self.freq {
+      Daily => "DAILY"
+      Weekly => "WEEKLY"
+      Monthly => "MONTHLY"
+      Yearly => "YEARLY"
+    },
+  )
+  if self.interval != 1 {
+    sb.write(";INTERVAL=")
+    sb.write(self.interval.to_string())
+  }
+  if self.count > 0 {
+    sb.write(";COUNT=")
+    sb.write(self.count.to_string())
+  }
+  match self.until {
+    Some(u) => {
+      sb.write(";UNTIL=")
+      sb.write(u.to_basic())
+    }
+    None => ()
+  }
+  if self.byday.length() > 0 {
+    sb.write(";BYDAY=")
+    let mut first = true
+    for w in self.byday {
+      if !first {
+        sb.write(",")
+      }
+      first = false
+      sb.write(weekday_code(w))
+    }
+  }
+  if self.bymonthday.length() > 0 {
+    sb.write(";BYMONTHDAY=")
+    let mut first = true
+    for d in self.bymonthday {
+      if !first {
+        sb.write(",")
+      }
+      first = false
+      sb.write(d.to_string())
+    }
+  }
+  sb.to_string()
+}
+
+///|
+/// 按 RRULE 展开，返回 [from, to] 闭区间内的所有发生日期（升序、去重）。
+/// 计数（COUNT）与截止（UNTIL）从 DTSTART 起算，早于 from 的发生也占计数。
+pub fn Rrule::expand(
+  self : Rrule,
+  start : Date,
+  from : Date,
+  to : Date,
+) -> Array[Date] {
+  let out : Array[Date] = []
+  let start_days = start.to_days()
+  let from_days = from.to_days()
+  let to_days = to.to_days()
+  if from_days > to_days {
+    return out
+  }
+  let until_days = match self.until {
+    Some(u) => u.to_days()
+    None => 99999999
+  }
+  let mut emitted = 0
+  let mut steps = 0
+  match self.freq {
+    Daily => {
+      let mut cur = start_days
+      while steps < 400000 {
+        steps += 1
+        if cur > to_days || cur > until_days {
+          break
+        }
+        if self.count > 0 && emitted >= self.count {
+          break
+        }
+        emitted += 1
+        if cur >= from_days {
+          out.push(civil_from_days(cur))
+        }
+        cur += self.interval
+      }
+    }
+    Weekly => {
+      // 每天对应的"周一开头"序号：周一=0 … 周日=6
+      let idxs : Array[Int32] = []
+      if self.byday.length() > 0 {
+        for d in self.byday {
+          idxs.push((d + 6) % 7)
+        }
+      } else {
+        idxs.push((start.weekday() + 6) % 7)
+      }
+      let sorted_idx = sort_ints(idxs)
+      let week_start = start_days - (start.weekday() + 6) % 7
+      let mut w = 0
+      while steps < 200000 {
+        steps += 1
+        let base = week_start + w * 7 * self.interval
+        if base > to_days {
+          break
+        }
+        let mut done = false
+        for idx in sorted_idx {
+          if self.count > 0 && emitted >= self.count {
+            done = true
+            break
+          }
+          let cand = base + idx
+          if cand > until_days || cand > to_days {
+            done = true
+            break
+          }
+          if cand < start_days {
+            continue
+          }
+          emitted += 1
+          if cand >= from_days {
+            out.push(civil_from_days(cand))
+          }
+        }
+        if done {
+          break
+        }
+        w += 1
+      }
+    }
+    Monthly => {
+      let mds = if self.bymonthday.length() > 0 {
+        self.bymonthday
+      } else {
+        [start.day]
+      }
+      let mut k = 0
+      while steps < 48000 {
+        steps += 1
+        let total = start.year * 12 + (start.month - 1) + k * self.interval
+        let y = total / 12
+        let m = total % 12 + 1
+        if days_from_civil(y, m, 1) > to_days || y > 9999 {
+          break
+        }
+        let dim = days_in_month(y, m)
+        let mut done = false
+        for d in mds {
+          if self.count > 0 && emitted >= self.count {
+            done = true
+            break
+          }
+          if d > dim {
+            continue
+          }
+          let cand = days_from_civil(y, m, d)
+          if cand > until_days || cand > to_days {
+            done = true
+            break
+          }
+          if cand < start_days {
+            continue
+          }
+          emitted += 1
+          if cand >= from_days {
+            out.push(civil_from_days(cand))
+          }
+        }
+        if done {
+          break
+        }
+        k += 1
+      }
+    }
+    Yearly => {
+      let mds = if self.bymonthday.length() > 0 {
+        self.bymonthday
+      } else {
+        [start.day]
+      }
+      let mut k = 0
+      while steps < 8000 {
+        steps += 1
+        let y = start.year + k * self.interval
+        if y > 9999 {
+          break
+        }
+        if days_from_civil(y, start.month, 1) > to_days {
+          break
+        }
+        let dim = days_in_month(y, start.month)
+        let mut done = false
+        for d in mds {
+          if self.count > 0 && emitted >= self.count {
+            done = true
+            break
+          }
+          if d > dim {
+            continue
+          }
+          let cand = days_from_civil(y, start.month, d)
+          if cand > until_days || cand > to_days {
+            done = true
+            break
+          }
+          if cand < start_days {
+            continue
+          }
+          emitted += 1
+          if cand >= from_days {
+            out.push(civil_from_days(cand))
+          }
+        }
+        if done {
+          break
+        }
+        k += 1
+      }
+    }
+  }
+  out
+}
