@@ -1,6 +1,6 @@
 BEGIN:VCALENDAR
 VERSION:2.0
-PRODID:-//X-DGL//ical sample//CN
+PRODID:-//X-DGL//quickcal sample//CN
 CALSCALE:GREGORIAN
 BEGIN:VEVENT
 UID:standup@sample

@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-29%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-30%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 
 ```text
@@ -25,7 +25,7 @@ VERSION:2.0
 PRODID:-//X-DGL//quickcal//CN
 CALSCALE:GREGORIAN
 BEGIN:VEVENT
-UID:ical-20261225T190434Z-0
+UID:quickcal-20261225T190434Z-0
 DTSTAMP:20261225T190434Z
 DTSTART:20261228T090000
 DTEND:20261228T100000
@@ -67,9 +67,10 @@ END:VCALENDAR
 | 每月 | `每月15号 交房租` | 下一个 15 号起每月全天，`FREQ=MONTHLY;BYMONTHDAY=15` |
 | 每年 | `每年10月1日 国庆` | 下一个 10 月 1 日起每年全天，`FREQ=YEARLY` |
 | 只有标题 | `买牛奶` | 今天全天 |
+| 中文数字 | `明天下午三点 开会` / `每月十五号 交房租` / `每年十月一日 国庆` | 2026-12-27 15:00 / 2027-01-15 全天、每月 / 2027-10-01 全天、每年 |
 | 非法输入不猜 | `2月30日 开会` / `25点 加班` | 不消费非法片段，整句作为标题，今天全天 |
 
-时段规则：`下午/傍晚/晚上 + 1..12` 转 24 小时制；`凌晨/早上/上午 12` 视为 0 点；`中午` 11 点前加 12；裸小时按字面。重复前缀的锚定日期取「今天或之后第一次符合条件的那天」（`每月15号` 在 12-26 会锚到 1 月 15 日），保证展开结果都落在未来。
+时段规则：`下午/傍晚/晚上 + 1..12` 转 24 小时制；`凌晨/早上/上午 12` 视为 0 点；`中午` 11 点前加 12；裸小时按字面。数字支持阿拉伯数字与中文数字（「三」「十」「十五」「二十三」，含大写「壹贰叁…」和「两」），两者可混用。重复前缀的锚定日期取「今天或之后第一次符合条件的那天」（`每月15号` 在 12-26 会锚到 1 月 15 日），保证展开结果都落在未来。
 
 ## 与已有 MoonBit 包的关系
 
@@ -151,16 +152,16 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 29 passed, 0 failed（214 处断言）
-moon test --target wasm-gc     # 29 passed
-moon test --target js          # 29 passed
+moon test                      # 30 passed, 0 failed（226 处断言）
+moon test --target wasm-gc     # 30 passed
+moon test --target js          # 30 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 ```
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（9 个测试 / 约 80 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级 |
+| 中文口语（10 个测试 / 约 92 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用） |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
 | RRULE（5 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年） |
 | ICS（11 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口 |
@@ -169,7 +170,7 @@ moon fmt && git diff --exit-code   # 无差异
 
 | 已支持 | 暂不支持（明确声明） |
 |---|---|
-| 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日）、日期前缀、时段+时刻、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；区间表达（可配合 `zhdate`）；中文数字（「三点」写作「3点」） |
+| 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日）、日期前缀、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；区间表达（可配合 `zhdate`）；「三天后」/「月底」等偏移表达 |
 | VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID`、`RDATE`/`EXDATE` |
 | `BYDAY`（`MO,WE,FR`）、`BYMONTHDAY` | `BYDAY` 带序号（`2TU`）、`BYSETPOS`、`BYMONTH`/`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
 

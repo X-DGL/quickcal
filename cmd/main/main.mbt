@@ -19,16 +19,27 @@ fn weekday_cn(w : Int32) -> String {
 
 ///|
 fn usage() -> Unit {
-  println("ical 0.1.0 —— 基于 X-DGL/ical 的命令行议程工具")
+  println(
+    "quickcal 0.1.0 —— 中文口语记日程，生成可导入手机日历的 .ics",
+  )
   println("")
   println("用法:")
-  println("  ical agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
+  println(
+    "  quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics]",
+  )
+  println(
+    "      解析中文口语日程、展开未来 N 次；--ics 输出 .ics 文本",
+  )
+  println(
+    "      例: quickcal quick \"每周一 9:00 健身\" --today 2026-12-26 --count 3 --ics",
+  )
+  println("  quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
   println(
     "      按天打印 [from, from+days) 区间内的议程；默认 from=今天(UTC)，days=7",
   )
-  println("  ical events <file.ics>")
+  println("  quickcal events <file.ics>")
   println("      列出文件中的全部日程（含重复规则与提醒）")
-  println("  ical help")
+  println("  quickcal help")
 }
 
 ///|

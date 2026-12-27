@@ -666,7 +666,7 @@ pub fn Calendar::to_ics(self : Calendar) -> String {
   lines.push("VERSION:2.0")
   lines.push(
     "PRODID:" +
-    (if self.prodid != "" { self.prodid } else { "-//X-DGL//ical 0.1.0//CN" }),
+    (if self.prodid != "" { self.prodid } else { "-//X-DGL//quickcal//CN" }),
   )
   lines.push("CALSCALE:GREGORIAN")
   let stamp = utc_stamp_from_ms(@env.now())
@@ -675,7 +675,7 @@ pub fn Calendar::to_ics(self : Calendar) -> String {
     let uid = if ev.uid != "" {
       ev.uid
     } else {
-      "ical-" + stamp + "-" + ev_idx.to_string()
+      "quickcal-" + stamp + "-" + ev_idx.to_string()
     }
     ev_idx += 1
     lines.push("BEGIN:VEVENT")

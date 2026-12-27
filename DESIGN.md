@@ -59,7 +59,7 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / events / 
 15. **非法片段不猜、不报错**：`2月30日 开会`、`25点 加班` 不满足合法性时**不消费**该片段，整句退化为标题、默认今天全天。记日程场景里「宁可当普通待办，也不能悄悄改时间」；与 `zhdate` 的严格报错策略相反，是产品取向的差异。
 16. **闰日顺延**：`2月29日` 在非闰年输入时向后找最近闰年（最多 8 年），而不是报错或落到 2 月 28 日。
 17. **标题切分**：去掉日期/时间片段后，折叠连续空白、去掉首尾标点（`，、：；-—` 等）；空标题兜底「新日程」。中文没有词边界，**不做分词**——把剩下的都当标题，这对「开会」「项目评审」这类标题最稳。
-18. **中文数字暂不支持**：`三点` 需写作 `3点`。支持中文数字需要一套词法（`zhdate` 已做得很完整），本项目的边界是「快速输入」而非「读取任意中文文本」，写进限制更诚实。
+18. **中文数字与阿拉伯数字等价**：`三点半`、`每月十五号`、`每年十月一日` 与 `3点半`、`每月15号`、`每年10月1日` 解析结果一致，可混用；覆盖「〇零一…九」「两」及大写「壹…玖」，以及「十 / 十几 / 几十 / 几十几」。在原有 `q_digits` 旁加一个仅 0..99 的中文数字词法 `q_cn_number`，统一入口 `q_number` 优先走阿拉伯数字、失败再试中文，因此不改变任何既有输入的行为；不做「三十五号」之外的更大数值（日程里月/日/时/分都不会超过 99）。
 
 ## 4. AI 使用披露
 
@@ -75,14 +75,14 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / events / 
 
 **AI 没有做的事**：没有从网上下载或复制第三方 iCalendar 实现；没有引入除 `moonbitlang/core`、`moonbitlang/x/fs`（仅 CLI 读文件）以外的依赖。API 参考自 RFC 5545 文档。
 
-## 5. 验证记录（2026-12-26，本机 Windows + moon 0.1.20261218 / core 1.0.0-rc3）
+## 5. 验证记录（2026-12-26 ~ 27，本机 Windows + moon 0.1.20261218 / core 1.0.0-rc3）
 
 ```
 $ moon test
-Total tests: 29, passed: 29, failed: 0.（29 个测试 / 214 处断言）
+Total tests: 30, passed: 30, failed: 0.（30 个测试 / 226 处断言）
 
 $ moon test --target wasm-gc / --target js
-各 29 passed, 0 failed
+各 30 passed, 0 failed
 
 $ moon check --deny-warn
 Finished. moon: ran 6 tasks, now up to date
@@ -104,7 +104,7 @@ $ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2
 
 ## 6. 已知限制与路线图
 
-- 0.2：中文口语增强——中文数字（`三点半`、`十五号`）、`三天后`/`月底`/`下个月17日` 等偏移表达、区间（`下午三点至五点`）、`每天/每周` 的相对重复词；以及 `EXDATE`/`RECURRENCE-ID`、`BYDAY` 序号（`2TU`）、多 VALARM
+- 0.2：中文口语增强——`三天后`/`月底`/`下个月17日` 等偏移表达、区间（`下午三点至五点`）、`每天/每周` 的相对重复词；以及 `EXDATE`/`RECURRENCE-ID`、`BYDAY` 序号（`2TU`）、多 VALARM（中文数字已于 0.1 补齐）
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
 - 性能：大文件（万级 VEVENT）的一次性解析与按天索引；当前 `dates_between` 每次从 DTSTART 顺序推演，适合个人日历规模

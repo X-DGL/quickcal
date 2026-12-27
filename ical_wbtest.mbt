@@ -504,7 +504,7 @@ test "ics: 缺少 UID 时导出仍保持唯一" {
   }
   let cal : Calendar = { prodid: "", events: [e, e, e], }
   let back = parse_ics(cal.to_ics()).unwrap()
-  inspect(back.prodid, content="-//X-DGL//ical 0.1.0//CN")
+  inspect(back.prodid, content="-//X-DGL//quickcal//CN")
   inspect(back.events.length(), content="3")
   let u0 = back.events[0].uid
   inspect(u0 != "", content="true")
