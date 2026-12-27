@@ -70,6 +70,67 @@ fn q_digits(cs : Array[Char], pos : Int32, max_len : Int32) -> (Int32, Int32)? {
 }
 
 ///|
+fn q_cn_digit(c : Char) -> Int32? {
+  match c {
+    '零' | '〇' => Some(0)
+    '一' | '壹' => Some(1)
+    '二' | '两' | '贰' => Some(2)
+    '三' | '叁' => Some(3)
+    '四' | '肆' => Some(4)
+    '五' | '伍' => Some(5)
+    '六' | '陆' => Some(6)
+    '七' | '柒' => Some(7)
+    '八' | '捌' => Some(8)
+    '九' | '玖' => Some(9)
+    _ => None
+  }
+}
+
+///|
+/// 解析 0..99 的中文数字，返回 (值, 消耗的字符数)。
+/// 支持「三」「十」「十五」「二十」「二十三」及大写数字。
+fn q_cn_number(cs : Array[Char], pos : Int32) -> (Int32, Int32)? {
+  let n = cs.length()
+  if pos >= n {
+    return None
+  }
+  let c = cs[pos]
+  if c == '十' || c == '拾' {
+    if pos + 1 < n {
+      match q_cn_digit(cs[pos + 1]) {
+        Some(d) => return Some((10 + d, 2))
+        None => ()
+      }
+    }
+    return Some((10, 1))
+  }
+  match q_cn_digit(c) {
+    Some(d) =>
+      if pos + 1 < n && (cs[pos + 1] == '十' || cs[pos + 1] == '拾') {
+        if pos + 2 < n {
+          match q_cn_digit(cs[pos + 2]) {
+            Some(d2) => return Some((d * 10 + d2, 3))
+            None => ()
+          }
+        }
+        return Some((d * 10, 2))
+      } else {
+        Some((d, 1))
+      }
+    None => None
+  }
+}
+
+///|
+/// 解析数字：优先阿拉伯数字，其次中文数字；返回 (值, 消耗的字符数)。
+fn q_number(cs : Array[Char], pos : Int32, max_len : Int32) -> (Int32, Int32)? {
+  match q_digits(cs, pos, max_len) {
+    Some(d) => Some(d)
+    None => q_cn_number(cs, pos)
+  }
+}
+
+///|
 fn q_weekday_of(c : Char) -> Int32? {
   match c {
     '一' => Some(1)
@@ -109,7 +170,7 @@ fn q_parse_repeat(cs : Array[Char], today : Date) -> (Repeat, Date, Int32)? {
   }
   // 每月N号 / 每月N日
   if q_startswith(cs, 0, "每月") {
-    match q_digits(cs, 2, 2) {
+    match q_number(cs, 2, 2) {
       Some(dg) =>
         if dg.0 >= 1 &&
           dg.0 <= 31 &&
@@ -139,11 +200,11 @@ fn q_parse_repeat(cs : Array[Char], today : Date) -> (Repeat, Date, Int32)? {
   }
   // 每年N月N日
   if q_startswith(cs, 0, "每年") {
-    match q_digits(cs, 2, 2) {
+    match q_number(cs, 2, 2) {
       Some(mg) =>
         if mg.0 >= 1 && mg.0 <= 12 && 2 + mg.1 < n && cs[2 + mg.1] == '月' {
           let mpos = 2 + mg.1 + 1
-          match q_digits(cs, mpos, 2) {
+          match q_number(cs, mpos, 2) {
             Some(dg) =>
               if dg.0 >= 1 && dg.0 <= 31 {
                 let mut used = mpos + dg.1
@@ -240,11 +301,11 @@ fn q_parse_date(cs : Array[Char], today : Date) -> (Date, Int32, Int32)? {
     None => ()
   }
   // N月N日[号]
-  match q_digits(cs, 0, 2) {
+  match q_number(cs, 0, 2) {
     Some(mg) =>
       if mg.0 >= 1 && mg.0 <= 12 && mg.1 < n && cs[mg.1] == '月' {
         let dpos = mg.1 + 1
-        match q_digits(cs, dpos, 2) {
+        match q_number(cs, dpos, 2) {
           Some(dg) =>
             if dg.0 >= 1 && dg.0 <= 31 {
               let mut used = dpos + dg.1
@@ -343,7 +404,7 @@ fn q_try_time(cs : Array[Char], pos : Int32) -> (Int32, Int32, Int32, Int32)? {
     None => ()
   }
   i = q_skip_spaces(cs, i)
-  let hg = match q_digits(cs, i, 2) {
+  let hg = match q_number(cs, i, 2) {
     Some(x) => x
     None => return None
   }
@@ -362,7 +423,7 @@ fn q_try_time(cs : Array[Char], pos : Int32) -> (Int32, Int32, Int32, Int32)? {
     mi = 30
     i += 1
   } else {
-    match q_digits(cs, i, 2) {
+    match q_number(cs, i, 2) {
       Some(x) => {
         mi = x.0
         i += x.1

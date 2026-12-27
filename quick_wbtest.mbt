@@ -246,3 +246,60 @@ test "quick: 边界与非法输入" {
   )
   ignore(today)
 }
+
+///|
+test "quick: 中文数字（时刻、月日、重复前缀）" {
+  let t = "2026-12-26"
+  // 时刻：个位数、十几、二十几、半点、带分
+  inspect(
+    qfmt("明天下午三点 开会", t),
+    content="开会|2026-12-27|15:00|once",
+  )
+  inspect(
+    qfmt("今晚八点半 看电影", t),
+    content="看电影|2026-12-26|20:30|once",
+  )
+  inspect(
+    qfmt("下午三点十五分 面试", t),
+    content="面试|2026-12-26|15:15|once",
+  )
+  inspect(
+    qfmt("凌晨两点半 抢票", t),
+    content="抢票|2026-12-26|02:30|once",
+  )
+  inspect(
+    qfmt("上午十点 开会", t),
+    content="开会|2026-12-26|10:00|once",
+  )
+  inspect(
+    qfmt("后天 中午十二点 聚餐", t),
+    content="聚餐|2026-12-28|12:00|once",
+  )
+  // 月日
+  inspect(
+    qfmt("十月一日 元旦放假", t),
+    content="元旦放假|2027-10-01|全天|once",
+  )
+  inspect(
+    qfmt("十二月二十八日 下午三点 交材料", t),
+    content="交材料|2026-12-28|15:00|once",
+  )
+  // 重复前缀
+  inspect(
+    qfmt("每月十五号 交房租", t),
+    content="交房租|2027-01-15|全天|monthly",
+  )
+  inspect(
+    qfmt("每年十月一日 国庆", t),
+    content="国庆|2027-10-01|全天|yearly",
+  )
+  inspect(
+    qfmt("每周一 上午九点半 健身", t),
+    content="健身|2026-12-28|09:30|weekly",
+  )
+  // 阿拉伯数字与中文数字混用
+  inspect(
+    qfmt("每月15号 下午三点 交房租", t),
+    content="交房租|2027-01-15|15:00|monthly",
+  )
+}
