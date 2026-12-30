@@ -23,6 +23,9 @@ pub struct QuickEvent {
   hour : Int32 // -1 表示全天
   minute : Int32
   repeat : Repeat
+  interval : Int32 // 每 N 天/周/月/年 的步长，默认 1
+  duration_minutes : Int32 // 0 表示未指定（定时日程默认 60 分钟）
+  alarm_minutes : Int32 // -1 表示无提醒
 }
 
 ///|
@@ -151,22 +154,166 @@ fn q_next_weekday(base : Date, wd : Int32) -> Date {
 }
 
 ///|
-/// 解析重复前缀，返回 (重复类型, 锚定日期, 消耗的字符数)。
-fn q_parse_repeat(cs : Array[Char], today : Date) -> (Repeat, Date, Int32)? {
+/// 匹配「周X / 星期X / 礼拜X」，返回 (星期编号, 消耗字符数)。
+fn q_try_weekday(cs : Array[Char], pos : Int32) -> (Int32, Int32)? {
+  let n = cs.length()
+  let prefixes : Array[String] = ["星期", "礼拜", "周"]
+  for pre in prefixes {
+    if q_startswith(cs, pos, pre) {
+      let pl = pre.to_array().length()
+      if pos + pl < n {
+        match q_weekday_of(cs[pos + pl]) {
+          Some(wd) => return Some((wd, pl + 1))
+          None => ()
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+/// 解析「每 N 天 / 每 N 周[周X] / 每 N 个月[N号] / 每 N 年[N月N日]」，返回
+/// (重复类型, 锚定日期, 消耗字符数, 间隔)。前缀「每隔」同义。
+fn q_parse_every_n(
+  cs : Array[Char],
+  today : Date,
+) -> (Repeat, Date, Int32, Int32)? {
+  let n = cs.length()
+  let mut p = 0
+  if q_startswith(cs, 0, "每隔") {
+    p = 2
+  } else if q_startswith(cs, 0, "每") {
+    p = 1
+  } else {
+    return None
+  }
+  let ng = match q_number(cs, p, 2) {
+    Some(x) => x
+    None => return None
+  }
+  if ng.0 < 1 || ng.0 > 99 {
+    return None
+  }
+  let iv = ng.0
+  p += ng.1
+  if p < n && cs[p] == '个' {
+    p += 1
+  }
+  if p >= n {
+    return None
+  }
+  let unit = cs[p]
+  if unit == '天' || unit == '日' {
+    return Some((Daily, today, p + 1, iv))
+  }
+  if unit == '周' {
+    let mut used = p + 1
+    let mut anchor = today
+    let sp = q_skip_spaces(cs, used)
+    match q_try_weekday(cs, sp) {
+      Some(w) => {
+        anchor = q_next_weekday(today, w.0)
+        used = sp + w.1
+      }
+      None => ()
+    }
+    return Some((Weekly, anchor, used, iv))
+  }
+  if unit == '月' {
+    let used = p + 1
+    let sp = q_skip_spaces(cs, used)
+    match q_number(cs, sp, 2) {
+      Some(dg) =>
+        if dg.0 >= 1 &&
+          dg.0 <= 31 &&
+          sp + dg.1 < n &&
+          (cs[sp + dg.1] == '号' || cs[sp + dg.1] == '日') {
+          let d = dg.0
+          let mut yy = today.year
+          let mut mm = today.month
+          let mut k = 0
+          while k < 48 {
+            if d <= days_in_month(yy, mm) {
+              let cand = { year: yy, month: mm, day: d, }
+              if cand.to_days() >= today.to_days() {
+                return Some((Monthly, cand, sp + dg.1 + 1, iv))
+              }
+            }
+            mm += 1
+            if mm > 12 {
+              mm = 1
+              yy += 1
+            }
+            k += 1
+          }
+          return None
+        }
+      None => ()
+    }
+    return Some((Monthly, today, used, iv))
+  }
+  if unit == '年' {
+    let used = p + 1
+    let sp = q_skip_spaces(cs, used)
+    match q_number(cs, sp, 2) {
+      Some(mg) =>
+        if mg.0 >= 1 && mg.0 <= 12 && sp + mg.1 < n && cs[sp + mg.1] == '月' {
+          let mpos = sp + mg.1 + 1
+          match q_number(cs, mpos, 2) {
+            Some(dg) =>
+              if dg.0 >= 1 && dg.0 <= 31 {
+                let mut used2 = mpos + dg.1
+                if used2 < n && (cs[used2] == '日' || cs[used2] == '号') {
+                  used2 += 1
+                }
+                let mut y = today.year
+                let mut k = 0
+                while k < 8 {
+                  if dg.0 <= days_in_month(y, mg.0) {
+                    let cand = { year: y, month: mg.0, day: dg.0, }
+                    if cand.to_days() >= today.to_days() {
+                      return Some((Yearly, cand, used2, iv))
+                    }
+                  }
+                  y += 1
+                  k += 1
+                }
+              }
+            None => ()
+          }
+        }
+      None => ()
+    }
+    return Some((Yearly, today, used, iv))
+  }
+  None
+}
+
+///|
+/// 解析重复前缀，返回 (重复类型, 锚定日期, 消耗的字符数, 间隔)。
+fn q_parse_repeat(
+  cs : Array[Char],
+  today : Date,
+) -> (Repeat, Date, Int32, Int32)? {
+  match q_parse_every_n(cs, today) {
+    Some(r) => return Some(r)
+    None => ()
+  }
   let n = cs.length()
   // 每天 / 每日
   if q_startswith(cs, 0, "每天") || q_startswith(cs, 0, "每日") {
-    return Some((Daily, today, 2))
+    return Some((Daily, today, 2, 1))
   }
   // 每周X / 每周
   if q_startswith(cs, 0, "每周") {
     if n >= 3 {
       match q_weekday_of(cs[2]) {
-        Some(wd) => return Some((Weekly, q_next_weekday(today, wd), 3))
+        Some(wd) => return Some((Weekly, q_next_weekday(today, wd), 3, 1))
         None => ()
       }
     }
-    return Some((Weekly, today, 2))
+    return Some((Weekly, today, 2, 1))
   }
   // 每月N号 / 每月N日
   if q_startswith(cs, 0, "每月") {
@@ -184,7 +331,7 @@ fn q_parse_repeat(cs : Array[Char], today : Date) -> (Repeat, Date, Int32)? {
             if d <= days_in_month(yy, mm) {
               let cand = { year: yy, month: mm, day: d, }
               if cand.to_days() >= today.to_days() {
-                return Some((Monthly, cand, 2 + dg.1 + 1))
+                return Some((Monthly, cand, 2 + dg.1 + 1, 1))
               }
             }
             mm += 1
@@ -217,7 +364,7 @@ fn q_parse_repeat(cs : Array[Char], today : Date) -> (Repeat, Date, Int32)? {
                   if dg.0 <= days_in_month(y, mg.0) {
                     let cand = { year: y, month: mg.0, day: dg.0, }
                     if cand.to_days() >= today.to_days() {
-                      return Some((Yearly, cand, used))
+                      return Some((Yearly, cand, used, 1))
                     }
                   }
                   y += 1
@@ -274,6 +421,99 @@ fn q_parse_date(cs : Array[Char], today : Date) -> (Date, Int32, Int32)? {
   }
   if q_startswith(cs, 0, "明早") {
     return Some((today.add_days(1), 2, 1))
+  }
+  // 月底 / 本月底 / 下个月底
+  if q_startswith(cs, 0, "本月底") {
+    return Some(
+      (
+        {
+          year: today.year,
+          month: today.month,
+          day: days_in_month(today.year, today.month),
+        },
+        3,
+        0,
+      ),
+    )
+  }
+  if q_startswith(cs, 0, "月底") {
+    return Some(
+      (
+        {
+          year: today.year,
+          month: today.month,
+          day: days_in_month(today.year, today.month),
+        },
+        2,
+        0,
+      ),
+    )
+  }
+  if q_startswith(cs, 0, "下个月底") {
+    let mut yy = today.year
+    let mut mm = today.month + 1
+    if mm > 12 {
+      mm = 1
+      yy += 1
+    }
+    return Some(({ year: yy, month: mm, day: days_in_month(yy, mm), }, 4, 0))
+  }
+  // 下个月N号 / 下个月N日
+  if q_startswith(cs, 0, "下个月") {
+    match q_number(cs, 3, 2) {
+      Some(dg) =>
+        if dg.0 >= 1 &&
+          dg.0 <= 31 &&
+          3 + dg.1 < n &&
+          (cs[3 + dg.1] == '号' || cs[3 + dg.1] == '日') {
+          let d = dg.0
+          let mut yy = today.year
+          let mut mm = today.month + 1
+          if mm > 12 {
+            mm = 1
+            yy += 1
+          }
+          let mut k = 0
+          while k < 48 {
+            if d <= days_in_month(yy, mm) {
+              return Some(({ year: yy, month: mm, day: d, }, 3 + dg.1 + 1, 0))
+            }
+            mm += 1
+            if mm > 12 {
+              mm = 1
+              yy += 1
+            }
+            k += 1
+          }
+        }
+      None => ()
+    }
+  }
+  // N天后 / N周后 / N个月后 / N年后
+  match q_number(cs, 0, 2) {
+    Some(ng) =>
+      if ng.0 >= 1 && ng.0 <= 99 {
+        let p = ng.1
+        if p + 1 < n && (cs[p] == '天' || cs[p] == '日') && cs[p + 1] == '后' {
+          return Some((today.add_days(ng.0), p + 2, 0))
+        }
+        if p + 1 < n && cs[p] == '周' && cs[p + 1] == '后' {
+          return Some((today.add_days(ng.0 * 7), p + 2, 0))
+        }
+        if p + 2 < n &&
+          cs[p] == '个' &&
+          cs[p + 1] == '月' &&
+          cs[p + 2] == '后' {
+          return Some((q_add_months(today, ng.0), p + 3, 0))
+        }
+        if p + 1 < n && cs[p] == '月' && cs[p + 1] == '后' {
+          return Some((q_add_months(today, ng.0), p + 2, 0))
+        }
+        if p + 1 < n && cs[p] == '年' && cs[p + 1] == '后' {
+          return Some((q_add_months(today, ng.0 * 12), p + 2, 0))
+        }
+      }
+    None => ()
   }
   // YYYY-MM-DD
   match q_digits(cs, 0, 4) {
@@ -451,6 +691,99 @@ fn q_apply_period(h : Int32, kind : Int32) -> Int32 {
 }
 
 ///|
+/// 日期加 n 个月；目标月没有该日时收敛到月末（1 月 31 日 + 1 个月 → 2 月 28/29 日）。
+fn q_add_months(d : Date, n : Int32) -> Date {
+  let total = d.year * 12 + (d.month - 1) + n
+  let y = total / 12
+  let m = total % 12 + 1
+  let dim = days_in_month(y, m)
+  let day = if d.day > dim { dim } else { d.day }
+  { year: y, month: m, day, }
+}
+
+///|
+/// 解析时长表达式（「2小时」「1个半小时」「40分钟」「半小时」），
+/// 返回 (分钟数, 消耗的字符数)。allow_days 为真时接受「N天」（用于提前提醒）。
+fn q_try_duration(
+  cs : Array[Char],
+  pos : Int32,
+  allow_days : Bool,
+) -> (Int32, Int32)? {
+  let n = cs.length()
+  // 半小时
+  if q_startswith(cs, pos, "半小时") {
+    return Some((30, 3))
+  }
+  let ng = match q_number(cs, pos, 3) {
+    Some(x) => x
+    None => return None
+  }
+  if ng.0 < 1 {
+    return None
+  }
+  let mut i = pos + ng.1
+  if i < n && cs[i] == '个' {
+    i += 1
+  }
+  if i >= n {
+    return None
+  }
+  // N个半小时
+  if q_startswith(cs, i, "半小时") {
+    return Some((ng.0 * 60 + 30, i + 3 - pos))
+  }
+  // N小时 / N个小时 / N钟头 (+ M分/分钟)
+  if q_startswith(cs, i, "小时") || q_startswith(cs, i, "钟头") {
+    let mut mins = ng.0 * 60
+    let mut j = i + 2
+    match q_number(cs, j, 2) {
+      Some(mg) =>
+        if mg.0 > 0 && mg.0 < 60 {
+          let mut k = j + mg.1
+          if k < n && cs[k] == '分' {
+            mins += mg.0
+            k += 1
+            if k < n && cs[k] == '钟' {
+              k += 1
+            }
+            j = k
+          }
+        }
+      None => ()
+    }
+    return Some((mins, j - pos))
+  }
+  if q_startswith(cs, i, "分钟") {
+    return Some((ng.0, i + 2 - pos))
+  }
+  if cs[i] == '分' {
+    return Some((ng.0, i + 1 - pos))
+  }
+  if allow_days && (cs[i] == '天' || cs[i] == '日') {
+    return Some((ng.0 * 1440, i + 1 - pos))
+  }
+  None
+}
+
+///|
+/// 解析「提前N分钟/小时/天/半小时[提醒]」，返回 (提前的分钟数, 消耗字符数)。
+fn q_try_alarm(cs : Array[Char], pos : Int32) -> (Int32, Int32)? {
+  if !q_startswith(cs, pos, "提前") {
+    return None
+  }
+  let base = pos + 2
+  let d = match q_try_duration(cs, base, true) {
+    Some(x) => x
+    None => return None
+  }
+  let mut j = base + d.1
+  if q_startswith(cs, j, "提醒") {
+    j += 2
+  }
+  Some((d.0, j - pos))
+}
+
+///|
 fn q_is_edge_punct(c : Char) -> Bool {
   c == ',' ||
   c == '，' ||
@@ -512,14 +845,34 @@ pub fn parse_quick_add(text : String, today : Date) -> QuickEvent {
   let mut repeat = Once
   let mut date = today
   let mut forced = 0
+  let mut interval = 1
   let n0 = cs.length()
   match q_parse_repeat(cs, today) {
     Some(r) => {
       repeat = r.0
       date = r.1
+      interval = r.3
       cs = q_slice(cs, r.2, n0)
     }
     None => ()
+  }
+  // 提前N分钟/小时/天[提醒]（可出现在句首或句尾）
+  let mut alarm_minutes = -1
+  let na = cs.length()
+  let mut ai = 0
+  while ai < na {
+    match q_try_alarm(cs, ai) {
+      Some(r) => {
+        alarm_minutes = r.0
+        cs = q_concat(q_slice(cs, 0, ai), q_slice(cs, ai + r.1, na))
+        let lead = q_skip_spaces(cs, 0)
+        if lead > 0 {
+          cs = q_slice(cs, lead, cs.length())
+        }
+        break
+      }
+      None => ai += 1
+    }
   }
   if repeat == Once {
     let n1 = cs.length()
@@ -536,6 +889,7 @@ pub fn parse_quick_add(text : String, today : Date) -> QuickEvent {
   let n2 = cs.length()
   let mut hour = -1
   let mut minute = 0
+  let mut duration_minutes = 0
   let mut hit = -1
   let mut hit_len = 0
   let mut raw_h = 0
@@ -575,11 +929,89 @@ pub fn parse_quick_add(text : String, today : Date) -> QuickEvent {
     }
     hour = q_apply_period(h, kind)
     minute = raw_m
-    cs = q_concat(q_slice(cs, 0, hit), q_slice(cs, hit + hit_len, n2))
+    // 时间区间：3点到5点 / 9:00-10:30 / 下午3点到晚上8点
+    let mut total_len = hit_len
+    let p = q_skip_spaces(cs, hit + hit_len)
+    if p < n2 &&
+      (
+        cs[p] == '到' ||
+        cs[p] == '至' ||
+        cs[p] == '-' ||
+        cs[p] == '~' ||
+        cs[p] == '～' ||
+        cs[p] == '—' ||
+        cs[p] == '－'
+      ) {
+      let q = q_skip_spaces(cs, p + 1)
+      match q_try_time(cs, q) {
+        Some(r2) => {
+          let mut eh = r2.0
+          if eh == 24 {
+            eh = 0
+          }
+          let start_min = hour * 60 + minute
+          let end_h = if r2.2 != 0 {
+            q_apply_period(eh, r2.2)
+          } else if kind != 0 {
+            // 后半段没写时段（如「下午3点到5点」）时沿用前半段时段；
+            // 若沿用后仍不晚于开始时间（如「晚上11点到1点」），按次日原小时算
+            let guess = q_apply_period(eh, kind)
+            if guess * 60 + r2.1 > start_min {
+              guess
+            } else {
+              eh
+            }
+          } else {
+            eh
+          }
+          let mut end_min = end_h * 60 + r2.1
+          if end_min <= start_min {
+            end_min += 1440
+          }
+          duration_minutes = end_min - start_min
+          total_len = q + r2.3 - hit
+        }
+        None => ()
+      }
+    }
+    cs = q_concat(q_slice(cs, 0, hit), q_slice(cs, hit + total_len, n2))
+  }
+  // 时长：2小时 / 1个半小时 / 40分钟（未写区间时）
+  if duration_minutes == 0 {
+    let n4 = cs.length()
+    let mut di = 0
+    while di < n4 {
+      let prev_ok = if di == 0 {
+        true
+      } else {
+        let p = cs[di - 1]
+        !(is_digit(p) || (p >= 'a' && p <= 'z') || (p >= 'A' && p <= 'Z'))
+      }
+      if prev_ok {
+        match q_try_duration(cs, di, false) {
+          Some(r) => {
+            duration_minutes = r.0
+            cs = q_concat(q_slice(cs, 0, di), q_slice(cs, di + r.1, n4))
+            break
+          }
+          None => ()
+        }
+      }
+      di += 1
+    }
   }
   let raw_title = q_clean_title(cs)
   let title = if raw_title == "" { "新日程" } else { raw_title }
-  { title, date, hour, minute, repeat, }
+  {
+    title,
+    date,
+    hour,
+    minute,
+    repeat,
+    interval,
+    duration_minutes,
+    alarm_minutes,
+  }
 }
 
 ///|
@@ -590,7 +1022,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
     Daily =>
       Some({
         freq: Daily,
-        interval: 1,
+        interval: self.interval,
         count: 0,
         until: None,
         byday: [],
@@ -599,7 +1031,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
     Weekly =>
       Some({
         freq: Weekly,
-        interval: 1,
+        interval: self.interval,
         count: 0,
         until: None,
         byday: [self.date.weekday()],
@@ -608,7 +1040,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
     Monthly =>
       Some({
         freq: Monthly,
-        interval: 1,
+        interval: self.interval,
         count: 0,
         until: None,
         byday: [],
@@ -617,7 +1049,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
     Yearly =>
       Some({
         freq: Yearly,
-        interval: 1,
+        interval: self.interval,
         count: 0,
         until: None,
         byday: [],
@@ -627,7 +1059,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
 }
 
 ///|
-/// 转成可导出的日程事件（定时日程默认 1 小时；全天日程默认次日结束由 to_ics 处理）。
+/// 转成可导出的日程事件（时长未指定时定时日程默认 1 小时；全天日程默认次日结束由 to_ics 处理）。
 pub fn QuickEvent::to_event(self : QuickEvent) -> Event {
   let start : Time = {
     date: self.date,
@@ -640,15 +1072,16 @@ pub fn QuickEvent::to_event(self : QuickEvent) -> Event {
     second: 0,
     utc: false,
   }
+  let dur = if self.duration_minutes > 0 { self.duration_minutes } else { 60 }
   {
     uid: "",
     summary: self.title,
     description: "",
     location: "",
     start,
-    end: Some(add_minutes_to_time(start, 60)),
+    end: Some(add_minutes_to_time(start, dur)),
     rrule: self.to_rrule(),
-    alarm_minutes: -1,
+    alarm_minutes: self.alarm_minutes,
   }
 }
 

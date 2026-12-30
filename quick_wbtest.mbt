@@ -19,6 +19,37 @@ fn qfmt(text : String, today : String) -> String {
 }
 
 ///|
+/// 扩展格式：标题|日期|时刻|重复|间隔|时长(分)|提醒(分)
+fn qfmt_x(text : String, today : String) -> String {
+  let q = parse_quick_add(text, d(today))
+  let hm = if q.hour < 0 {
+    "全天"
+  } else {
+    pad2(q.hour) + ":" + pad2(q.minute)
+  }
+  let rt = match q.repeat {
+    Once => "once"
+    Daily => "daily"
+    Weekly => "weekly"
+    Monthly => "monthly"
+    Yearly => "yearly"
+  }
+  q.title +
+  "|" +
+  q.date.to_iso() +
+  "|" +
+  hm +
+  "|" +
+  rt +
+  "|" +
+  q.interval.to_string() +
+  "|" +
+  q.duration_minutes.to_string() +
+  "|" +
+  q.alarm_minutes.to_string()
+}
+
+///|
 test "quick: 相对日期 + 时段 + 标题" {
   let t = "2026-12-26"
   inspect(
@@ -302,4 +333,183 @@ test "quick: 中文数字（时刻、月日、重复前缀）" {
     qfmt("每月15号 下午三点 交房租", t),
     content="交房租|2027-01-15|15:00|monthly",
   )
+}
+
+///|
+test "quick: 时间区间与时长" {
+  let t = "2026-12-26"
+  // 区间：到 / 至 / 横线
+  inspect(
+    qfmt_x("明天下午3点到5点 开会", t),
+    content="开会|2026-12-27|15:00|once|1|120|-1",
+  )
+  inspect(
+    qfmt_x("明天 9:00-10:30 培训", t),
+    content="培训|2026-12-27|09:00|once|1|90|-1",
+  )
+  inspect(
+    qfmt_x("下午3点至5点 评审", t),
+    content="评审|2026-12-26|15:00|once|1|120|-1",
+  )
+  // 跨午夜区间
+  inspect(
+    qfmt_x("晚上10点到凌晨1点 值班", t),
+    content="值班|2026-12-26|22:00|once|1|180|-1",
+  )
+  inspect(
+    qfmt_x("晚上11点到1点 值班", t),
+    content="值班|2026-12-26|23:00|once|1|120|-1",
+  )
+  // 时长后缀
+  inspect(
+    qfmt_x("明天下午3点 开会 2小时", t),
+    content="开会|2026-12-27|15:00|once|1|120|-1",
+  )
+  inspect(
+    qfmt_x("明天下午3点 开会 1个半小时", t),
+    content="开会|2026-12-27|15:00|once|1|90|-1",
+  )
+  inspect(
+    qfmt_x("明天下午3点 跑步 半小时", t),
+    content="跑步|2026-12-27|15:00|once|1|30|-1",
+  )
+  inspect(
+    qfmt_x("明天下午3点 讨论 40分钟", t),
+    content="讨论|2026-12-27|15:00|once|1|40|-1",
+  )
+  inspect(
+    qfmt_x("明天下午3点 开会 1小时30分钟", t),
+    content="开会|2026-12-27|15:00|once|1|90|-1",
+  )
+  inspect(
+    qfmt_x("后天 上午九点 开会四十分钟", t),
+    content="开会|2026-12-28|09:00|once|1|40|-1",
+  )
+  // 全天 + 时长
+  inspect(
+    qfmt_x("开会2小时", t),
+    content="开会|2026-12-26|全天|once|1|120|-1",
+  )
+  // 输出 .ics 时使用区间的结束时间
+  let ics = quick_to_ics("明天下午3点到5点 开会", d(t))
+  inspect(ics.contains("DTSTART:20261227T150000"), content="true")
+  inspect(ics.contains("DTEND:20261227T170000"), content="true")
+}
+
+///|
+test "quick: 每 N 天/周/月/年" {
+  let t = "2026-12-26"
+  inspect(
+    qfmt_x("每两天 浇花", t),
+    content="浇花|2026-12-26|全天|daily|2|0|-1",
+  )
+  inspect(
+    qfmt_x("每3天 9:00 浇花", t),
+    content="浇花|2026-12-26|09:00|daily|3|0|-1",
+  )
+  inspect(
+    qfmt_x("每隔两天 浇花", t),
+    content="浇花|2026-12-26|全天|daily|2|0|-1",
+  )
+  inspect(
+    qfmt_x("每两周 周一 9:00 健身", t),
+    content="健身|2026-12-28|09:00|weekly|2|0|-1",
+  )
+  inspect(
+    qfmt_x("每两周 9:00 健身", t),
+    content="健身|2026-12-26|09:00|weekly|2|0|-1",
+  )
+  inspect(
+    qfmt_x("每3个月 15号 交房租", t),
+    content="交房租|2027-01-15|全天|monthly|3|0|-1",
+  )
+  inspect(
+    qfmt_x("每2年 10月1日 体检", t),
+    content="体检|2027-10-01|全天|yearly|2|0|-1",
+  )
+  // 转成 RRULE 时带 INTERVAL
+  let qw = parse_quick_add("每两周 周一 9:00 健身", d(t))
+  match qw.to_rrule() {
+    Some(r) => inspect(r.to_value(), content="FREQ=WEEKLY;INTERVAL=2;BYDAY=MO")
+    None => inspect("none", content="rrule")
+  }
+  let qm = parse_quick_add("每3个月 15号 交房租", d(t))
+  match qm.to_rrule() {
+    Some(r) =>
+      inspect(r.to_value(), content="FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15")
+    None => inspect("none", content="rrule")
+  }
+  // 展开结果尊重间隔
+  inspect(
+    iso_list(qw.to_event().dates_between(d(t), d("2027-02-01"))),
+    content="2026-12-28,2027-01-11,2027-01-25",
+  )
+}
+
+///|
+test "quick: 偏移日期、月底与下个月" {
+  let t = "2026-12-26"
+  inspect(
+    qfmt("三天后 交材料", t),
+    content="交材料|2026-12-29|全天|once",
+  )
+  inspect(qfmt("2周后 复查", t), content="复查|2027-01-09|全天|once")
+  inspect(
+    qfmt("三个月后 体检", t),
+    content="体检|2027-03-26|全天|once",
+  )
+  inspect(
+    qfmt("下个月15号 交房租", t),
+    content="交房租|2027-01-15|全天|once",
+  )
+  inspect(
+    qfmt("月底 交房租", t),
+    content="交房租|2026-12-31|全天|once",
+  )
+  inspect(qfmt("本月底 结算", t), content="结算|2026-12-31|全天|once")
+  inspect(
+    qfmt("下个月底 续费", t),
+    content="续费|2027-01-31|全天|once",
+  )
+  inspect(qfmt("2年后 换证", t), content="换证|2028-12-26|全天|once")
+  // 偏移日期 + 时刻
+  inspect(
+    qfmt("三天后 下午两点 面试", t),
+    content="面试|2026-12-29|14:00|once",
+  )
+}
+
+///|
+test "quick: 提前提醒" {
+  let t = "2026-12-26"
+  inspect(
+    qfmt_x("提前15分钟 明天下午3点 开会", t),
+    content="开会|2026-12-27|15:00|once|1|0|15",
+  )
+  inspect(
+    qfmt_x("明天9点 开会 提前1小时", t),
+    content="开会|2026-12-27|09:00|once|1|0|60",
+  )
+  inspect(
+    qfmt_x("明天9点 开会 提前半小时", t),
+    content="开会|2026-12-27|09:00|once|1|0|30",
+  )
+  inspect(
+    qfmt_x("提前1天 后天 体检", t),
+    content="体检|2026-12-28|全天|once|1|0|1440",
+  )
+  inspect(
+    qfmt_x("提前15分钟提醒 明天下午3点 开会", t),
+    content="开会|2026-12-27|15:00|once|1|0|15",
+  )
+  inspect(
+    qfmt_x("提前15分钟 明天下午3点 开会 2小时", t),
+    content="开会|2026-12-27|15:00|once|1|120|15",
+  )
+  // 提醒写入 .ics（VALARM）
+  let ics = quick_to_ics("提前15分钟 明天下午3点 开会", d(t))
+  inspect(ics.contains("BEGIN:VALARM"), content="true")
+  inspect(ics.contains("TRIGGER:-PT15M"), content="true")
+  let back = parse_ics(ics).unwrap()
+  inspect(back.events[0].alarm_minutes, content="15")
 }

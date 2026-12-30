@@ -96,6 +96,9 @@ pub struct QuickEvent {
   hour : Int32
   minute : Int32
   repeat : Repeat
+  interval : Int32
+  duration_minutes : Int32
+  alarm_minutes : Int32
 }
 pub fn QuickEvent::to_event(Self) -> Event
 pub fn QuickEvent::to_rrule(Self) -> Rrule?
