@@ -25,13 +25,16 @@ fn usage() -> Unit {
   println("")
   println("用法:")
   println(
-    "  quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics]",
+    "  quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]",
   )
   println(
-    "      解析中文口语日程、展开未来 N 次；--ics 输出 .ics 文本",
+    "      解析中文口语日程、展开未来 N 次；--ics 输出 .ics 文本，--out 写入文件",
   )
   println(
     "      例: quickcal quick \"每周一 9:00 健身\" --today 2026-12-26 --count 3 --ics",
+  )
+  println(
+    "          quickcal quick \"明天下午3点到5点 开会 提前15分钟\" --today 2026-12-26 --out meeting.ics",
   )
   println("  quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
   println(
@@ -212,10 +215,31 @@ fn quick_repeat_label(q : @ical.QuickEvent) -> String {
 }
 
 ///|
+fn dur_label(minutes : Int32) -> String {
+  if minutes <= 0 {
+    return "0 分钟"
+  }
+  if minutes % 1440 == 0 {
+    return (minutes / 1440).to_string() + " 天"
+  }
+  if minutes % 60 == 0 {
+    return (minutes / 60).to_string() + " 小时"
+  }
+  if minutes > 60 {
+    return (minutes / 60).to_string() +
+      " 小时 " +
+      (minutes % 60).to_string() +
+      " 分钟"
+  }
+  minutes.to_string() + " 分钟"
+}
+
+///|
 fn cmd_quick(args : Array[String]) -> Unit {
   let mut today = today_utc()
   let mut count = 3
   let mut show_ics = false
+  let mut out_path = ""
   let parts : Array[String] = []
   let mut i = 2
   let mut bad = false
@@ -239,10 +263,13 @@ fn cmd_quick(args : Array[String]) -> Unit {
         }
       }
       i += 2
+    } else if a == "--out" && i + 1 < args.length() {
+      out_path = args[i + 1]
+      i += 2
     } else if a == "--ics" {
       show_ics = true
       i += 1
-    } else if a == "--today" || a == "--count" {
+    } else if a == "--today" || a == "--count" || a == "--out" {
       println(a + " 缺少参数")
       bad = true
       i += 1
@@ -280,6 +307,12 @@ fn cmd_quick(args : Array[String]) -> Unit {
     today.to_iso() +
     "）",
   )
+  if q.hour >= 0 && q.duration_minutes > 0 {
+    println("时长: " + dur_label(q.duration_minutes))
+  }
+  if q.alarm_minutes >= 0 {
+    println("提醒: 提前 " + dur_label(q.alarm_minutes))
+  }
   println("重复: " + quick_repeat_label(q))
   let ev = q.to_event()
   let horizon = today.add_days(366 * 5)
@@ -299,9 +332,19 @@ fn cmd_quick(args : Array[String]) -> Unit {
     )
     k += 1
   }
+  let ics_text = @ical.quick_to_ics(text, today)
   if show_ics {
     println("")
-    println(@ical.quick_to_ics(text, today))
+    println(ics_text)
+  }
+  if out_path != "" {
+    @fs.write_string_to_file(out_path, ics_text) catch {
+      _ => {
+        println("写入文件失败: " + out_path)
+        @env.exit(1)
+      }
+    }
+    println("已写入: " + out_path)
   }
 }
 

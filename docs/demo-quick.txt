@@ -44,3 +44,53 @@ SUMMARY:交房租
 RRULE:FREQ=MONTHLY;BYMONTHDAY=15
 END:VEVENT
 END:VCALENDAR
+
+===== 区间 + 时长 + 提前提醒 =====
+
+输入: 明天下午3点到5点 开会 提前15分钟
+标题: 开会
+开始: 2026-12-27 周日 15:00（今天=2026-12-26）
+时长: 2 小时
+提醒: 提前 15 分钟
+重复: 不重复
+未来 1 次:
+  1. 2026-12-27 周日 15:00
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//X-DGL//quickcal//CN
+CALSCALE:GREGORIAN
+BEGIN:VEVENT
+UID:quickcal-20261230T062947Z-0
+DTSTAMP:20261230T062947Z
+DTSTART:20261227T150000
+DTEND:20261227T170000
+SUMMARY:开会
+BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:开会
+TRIGGER:-PT15M
+END:VALARM
+END:VEVENT
+END:VCALENDAR
+
+===== 每两周 =====
+
+输入: 每两周 周一 9:00 健身
+标题: 健身
+开始: 2026-12-28 周一 09:00（今天=2026-12-26）
+重复: 每周（RRULE: FREQ=WEEKLY;INTERVAL=2;BYDAY=MO）
+未来 3 次:
+  1. 2026-12-28 周一 09:00
+  2. 2027-01-11 周一 09:00
+  3. 2027-01-25 周一 09:00
+
+===== 月底 + 提前1天 =====
+
+输入: 月底 交房租 提前1天
+标题: 交房租
+开始: 2026-12-31 周四（全天）（今天=2026-12-26）
+提醒: 提前 1 天
+重复: 不重复
+未来 1 次:
+  1. 2026-12-31 周四 全天

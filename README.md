@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-30%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-34%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 
 ```text
@@ -66,11 +66,18 @@ END:VCALENDAR
 | 每周 | `每周一 9:00 健身` / `每周三 20:00 羽毛球` | 下一个周一起每周 09:00 / 下一个周三起每周 20:00 |
 | 每月 | `每月15号 交房租` | 下一个 15 号起每月全天，`FREQ=MONTHLY;BYMONTHDAY=15` |
 | 每年 | `每年10月1日 国庆` | 下一个 10 月 1 日起每年全天，`FREQ=YEARLY` |
+| 每 N 间隔 | `每两天 浇花` / `每两周 周一 9:00 健身` / `每3个月 15号 交房租` | `FREQ=DAILY;INTERVAL=2` / `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` / `FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15` |
+| 偏移日期 | `三天后 交材料` / `两周后 复查` / `下个月15号 交房租` / `月底 交房租` | 2026-12-29 / 2027-01-09 / 2027-01-15 / 2026-12-31 |
+| 时间区间 | `明天下午3点到5点 开会` / `9:00-10:30 培训` | 2026-12-27 15:00–17:00（2 小时）/ 09:00–10:30 |
+| 时长 | `明天下午3点 开会 2小时` / `跑步 半小时` / `讨论 40分钟` | 结束 17:00 / 时长 30 分钟 / 40 分钟 |
+| 提前提醒 | `提前15分钟 明天下午3点 开会` / `提前1天 后天 体检` | 导出 `.ics` 带 `VALARM`（`TRIGGER:-PT15M` / `-P1D`） |
 | 只有标题 | `买牛奶` | 今天全天 |
 | 中文数字 | `明天下午三点 开会` / `每月十五号 交房租` / `每年十月一日 国庆` | 2026-12-27 15:00 / 2027-01-15 全天、每月 / 2027-10-01 全天、每年 |
 | 非法输入不猜 | `2月30日 开会` / `25点 加班` | 不消费非法片段，整句作为标题，今天全天 |
 
 时段规则：`下午/傍晚/晚上 + 1..12` 转 24 小时制；`凌晨/早上/上午 12` 视为 0 点；`中午` 11 点前加 12；裸小时按字面。数字支持阿拉伯数字与中文数字（「三」「十」「十五」「二十三」，含大写「壹贰叁…」和「两」），两者可混用。重复前缀的锚定日期取「今天或之后第一次符合条件的那天」（`每月15号` 在 12-26 会锚到 1 月 15 日），保证展开结果都落在未来。
+
+区间与时长：`3点到5点` 的第二段时间没写时段时会沿用前半段的时段（`下午3点到5点` → 15:00–17:00），跨午夜自动按次日计算（`晚上10点到凌晨1点` → 3 小时）；没写区间时可以带时长（`2小时`、`1个半小时`、`40分钟`、`半小时`），未指定时长时定时日程默认 1 小时。`提前N分钟/小时/天` 会写成 `.ics` 的 `VALARM` 提醒（`--ics`/`--out` 时一并输出），可放在句首或句尾。
 
 ## 与已有 MoonBit 包的关系
 
@@ -126,6 +133,7 @@ let dates = rr.expand(start, start, start.add_days(60))
 # 一句话 → 日程（+# .ics）
 moon run --target wasm-gc cmd/main -- quick "每周一 9:00 健身" --today 2026-12-26 --count 3
 moon run --target wasm-gc cmd/main -- quick "明天下午3点 开会" --today 2026-12-26 --ics
+moon run --target wasm-gc cmd/main -- quick "明天下午3点到5点 开会 提前15分钟" --today 2026-12-26 --out meeting.ics
 
 # 查看 .ics：全部日程 / 按天议程
 moon run --target wasm-gc cmd/main -- events sample/birthday-week.ics
@@ -134,7 +142,7 @@ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 202
 
 | 命令 | 说明 |
 |---|---|
-| `quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics]` | 解析口语日程、展开未来 N 次；`--ics` 输出可导入手机日历的 `.ics` |
+| `quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]` | 解析口语日程、展开未来 N 次；`--ics` 输出 `.ics` 文本，`--out` 直接写入文件 |
 | `quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]` | 按天展开议程；默认 `from`=今天（UTC），`days`=7 |
 | `quickcal events <file.ics>` | 列出全部日程：起始时间、时长、标题、重复规则、提醒 |
 | `quickcal help` | 帮助 |
@@ -152,16 +160,16 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 30 passed, 0 failed（226 处断言）
-moon test --target wasm-gc     # 30 passed
-moon test --target js          # 30 passed
+moon test                      # 34 passed, 0 failed（270 处断言）
+moon test --target wasm-gc     # 34 passed
+moon test --target js          # 34 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 ```
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（10 个测试 / 约 92 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用） |
+| 中文口语（14 个测试 / 约 115 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒 |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
 | RRULE（5 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年） |
 | ICS（11 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口 |
@@ -170,7 +178,7 @@ moon fmt && git diff --exit-code   # 无差异
 
 | 已支持 | 暂不支持（明确声明） |
 |---|---|
-| 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日）、日期前缀、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；区间表达（可配合 `zhdate`）；「三天后」/「月底」等偏移表达 |
+| 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日/每 N 天周月年）、日期前缀（含 N天后/两周后/下个月N号/月底）、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、时间区间与时长、提前提醒、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；更多模糊偏移（「过几天」「月底前」） |
 | VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID`、`RDATE`/`EXDATE` |
 | `BYDAY`（`MO,WE,FR`）、`BYMONTHDAY` | `BYDAY` 带序号（`2TU`）、`BYSETPOS`、`BYMONTH`/`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
 
@@ -183,7 +191,7 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── util.mbt            # 字符串切分、trim、大小写、整数解析
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
-├── quick_wbtest.mbt    # 中文口语测试（9 个）
+├── quick_wbtest.mbt    # 中文口语测试（14 个）
 ├── ical_wbtest.mbt     # ICS/RRULE/日期测试（20 个）
 ├── cmd/main/main.mbt   # quickcal CLI：quick / events / agenda
 ├── sample/             # 示例 .ics
