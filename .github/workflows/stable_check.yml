@@ -12,7 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # ubuntu 覆盖 native 全目标构建与测试；windows 覆盖用户主力平台。
+        # macOS runner 在本仓库队列中持续被平台取消，故不纳入必过矩阵。
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     continue-on-error: false
     steps:
@@ -36,6 +38,10 @@ jobs:
         run: |
           moon fmt
           git diff --exit-code
+
+      - name: moon build
+        run: |
+          moon build --target all
 
       - name: moon test
         run: |
