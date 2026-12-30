@@ -106,7 +106,18 @@ $ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2
 2027-01-02 周六  19:30-20:30 健身
 2027-01-04 周一  项目周会 + 健身
 共 9 条发生记录
+
+$ MOONCAKE_ALLOW_DIRECT=1 mooncake publish --dry-run
+validating packaged zip: _build/publish/X-DGL-quickcal-0.1.0.zip
+running moon check on extracted package ... Check passed
+Server status: 202 Accepted
+
+$ MOONCAKE_ALLOW_DIRECT=1 mooncake publish
+Server status: 200 OK
+→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.0，moon add 实测可拉取）
 ```
+
+> 注：本机 `moon package` / `moon publish` 因 moon 调子进程 mooncake 时的管道问题报 `os error 231`，改用等价的 `MOONCAKE_ALLOW_DIRECT=1 mooncake publish` 完成发布。
 
 ## 6. 已知限制与路线图
 

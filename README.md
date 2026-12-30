@@ -7,6 +7,7 @@
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![tests](https://img.shields.io/badge/moon%20test-34%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
+[![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
 ```text
 $ moon run --target wasm-gc cmd/main -- quick "每周一 9:00 健身" --today 2026-12-26 --count 3 --ics
@@ -87,7 +88,7 @@ END:VCALENDAR
 
 环境要求：MoonBit 工具链 `moon 0.1.20261218`、`moonc >= 1.0.0-rc3`（本仓库在 `moonc v1.0.0-rc3+59b6157b9` 上验证）。
 
-从 mooncakes.io 引用：
+从 [mooncakes.io](https://mooncakes.io/docs/X-DGL/quickcal) 引用：
 
 ```bash
 moon add X-DGL/quickcal
