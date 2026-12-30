@@ -45,7 +45,7 @@ END:VCALENDAR
 输入中文一句话
       │  quick.mbt   中文口语解析：重复前缀 / 日期前缀 / 时段+时刻 / 标题切分
       ▼
-  QuickEvent { title, date, hour, minute, repeat }
+  QuickEvent { title, date, hour, minute, repeat, interval, duration_minutes, alarm_minutes }
       │  to_rrule() / to_event()
       ▼
   Rrule (RFC 5545)  ── expand() ──▶ 未来 N 次发生日期
@@ -85,10 +85,21 @@ END:VCALENDAR
 
 ## 安装
 
+环境要求：MoonBit 工具链 `moon 0.1.20261218`、`moonc >= 1.0.0-rc3`（本仓库在 `moonc v1.0.0-rc3+59b6157b9` 上验证）。
+
+从 mooncakes.io 引用：
+
 ```bash
-moon add X-DGL/quickcal@0.1.0
-# 或从仓库引用（发布到 mooncakes 之前）
-moon add https://github.com/X-DGL/quickcal.git
+moon add X-DGL/quickcal
+```
+
+或从仓库源码使用（不需要本机 C 编译器，CLI 用 `wasm-gc` 目标运行）：
+
+```bash
+git clone https://github.com/X-DGL/quickcal.git
+cd quickcal
+moon test --target wasm-gc
+moon run --target wasm-gc cmd/main -- quick "明天下午3点 开会" --today 2026-12-26 --ics
 ```
 
 ## 库用法
@@ -197,7 +208,7 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── sample/             # 示例 .ics
 ├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录
-└── .github/workflows/  # CI：check --deny-warn + fmt + test(all targets, debug & release)
+└── .github/workflows/  # CI：check --deny-warn + fmt + build(all targets) + test(all targets, debug & release)
 ```
 
 ## 实现参考与许可证
