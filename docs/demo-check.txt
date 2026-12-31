@@ -1,0 +1,17 @@
+===== check 校验 =====
+
+$ moon run --target wasm-gc cmd/main -- check sample/birthday-week.ics
+检查通过: sample/birthday-week.ics
+日程: 5（重复 4，带提醒 2，全天 3）
+PRODID: -//X-DGL//quickcal sample//CN
+
+===== check 失败示例 =====
+
+$ moon run --target wasm-gc cmd/main -- check broken.ics
+检查失败: 缺少 BEGIN:VCALENDAR，不是有效的 iCalendar 文本
+（退出码 1）
+
+===== version =====
+
+$ moon run --target wasm-gc cmd/main -- version
+quickcal 0.1.3

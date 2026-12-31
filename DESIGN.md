@@ -71,6 +71,7 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / events / 
 27. **`parse_content_line` 在 `StringView` 上扫描**：引号内 `;`/`:` 的规则不变，但 name/value/参数键值直接从原行切片（小写才转大写），不再转 `Array[Char]`、不再为每段建 `StringBuilder`；`parse_time_value` 按码元下标直读并接受小写 `t`/`z`。
 28. **`parse_ics` 不整行大写 + 序列化直写缓冲**：逐行用 `equal_ignore_ascii_case` 识别 `BEGIN/END` 标记，省掉每行一份大写副本；`format_time` / `utc_stamp_from_ms` 用 `write_pad2` 直接写 `StringBuilder`，消除多次 `pad2`/`+` 拼接临时串。
 29. **第二轮热路径收敛**：`Calendar::to_ics` 改为单个预分配容量的 `StringBuilder` + `emit_kv` / `emit_time_line`（短行直接写前缀与值、不拼接不折行；时间值直接写日期/时间数字；仅整行可能超 75 字节时才走 `fold_line` 慢路径，`TRIGGER` 固定行直接写）；`build_event` 一次遍历归类 8 个关心属性（同名取第一个）；`escape_text` / `unescape_text` 需要转义/反转义时也按码元下标分段写原串切片（保留 emoji 代理对）；`parse_duration_minutes` / `parse_trigger_minutes` 改为在裁剪串上按码元大小写无关扫描，不再复制大写串与字符数组；`Calendar::to_ics` 按事件数预分配容量减少扩容拷贝。
+30. **CLI `check` / `version`**：`check <file.ics>` 复用 `parse_ics` 校验文件并打印日程总数、重复 / 带提醒 / 全天统计与 PRODID，解析失败退出码 1；`version` / `--version` / `-V` 与帮助头部共用 `quickcal_version()` 单一版本来源（与 `moon.mod` 同步）；`help` 文本同步列出全部子命令。
 
 ## 4. AI 使用披露
 
@@ -114,6 +115,11 @@ $ moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2
 2027-01-04 周一  项目周会 + 健身
 共 9 条发生记录
 
+$ moon run --target wasm-gc cmd/main -- check sample/birthday-week.ics
+检查通过: sample/birthday-week.ics
+日程: 5（重复 4，带提醒 2，全天 3）
+PRODID: -//X-DGL//quickcal sample//CN
+
 $ moon bench --release --target wasm-gc
 daily 2000 -> 2026 全年            3.45 µs ± 116.66 ns   （优化前 10.03 µs）
 weekly MWF 2010 -> 2026-12     199.29 ns ±   5.53 ns   （优化前 3.03 µs）
@@ -125,13 +131,13 @@ to_ics 500 events    3.05 ms ±  54.36 µs   （优化前 23.95 ms）
 quick 1000 句    934.48 µs ±  23.65 µs
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish --dry-run
-validating packaged zip: _build/publish/X-DGL-quickcal-0.1.2.zip
+validating packaged zip: _build/publish/X-DGL-quickcal-0.1.3.zip
 running moon check on extracted package ... Check passed
 Server status: 202 Accepted
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish
 Server status: 200 OK
-→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.2，moon add 实测可拉取）
+→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.3，moon add 实测可拉取）
 ```
 
 > 注：本机 `moon package` / `moon publish` 因 moon 调子进程 mooncake 时的管道问题报 `os error 231`，改用等价的 `MOONCAKE_ALLOW_DIRECT=1 mooncake publish` 完成发布。
@@ -141,4 +147,4 @@ Server status: 200 OK
 - 0.2：`EXDATE`/`RECURRENCE-ID`、`BYDAY` 序号（`2TU`）、`BYMONTH`、多 VALARM、`过几天` 这类模糊偏移（中文数字、偏移日期、区间、时长、每 N 间隔、提前提醒已于 0.1 补齐）
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
-- 性能：RRULE 窗口跳跃、解析/序列化热路径优化已于 0.1.1/0.1.2 完成（基准见 `docs/bench.txt`）；下一步可做万级 VEVENT 的按天索引与增量解析
+- 性能：RRULE 窗口跳跃、解析/序列化热路径优化已于 0.1.1–0.1.3 完成（基准见 `docs/bench.txt`）；下一步可做万级 VEVENT 的按天索引与增量解析

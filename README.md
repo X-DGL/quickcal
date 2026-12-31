@@ -147,19 +147,23 @@ moon run --target wasm-gc cmd/main -- quick "每周一 9:00 健身" --today 2026
 moon run --target wasm-gc cmd/main -- quick "明天下午3点 开会" --today 2026-12-26 --ics
 moon run --target wasm-gc cmd/main -- quick "明天下午3点到5点 开会 提前15分钟" --today 2026-12-26 --out meeting.ics
 
-# 查看 .ics：全部日程 / 按天议程
+# 查看 .ics：校验 / 全部日程 / 按天议程
+moon run --target wasm-gc cmd/main -- check sample/birthday-week.ics
 moon run --target wasm-gc cmd/main -- events sample/birthday-week.ics
 moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 10
+moon run --target wasm-gc cmd/main -- version
 ```
 
 | 命令 | 说明 |
 |---|---|
 | `quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]` | 解析口语日程、展开未来 N 次；`--ics` 输出 `.ics` 文本，`--out` 直接写入文件 |
+| `quickcal check <file.ics>` | 校验 `.ics` 是否合法，输出日程数、重复 / 带提醒 / 全天统计；失败返回非零退出码 |
 | `quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]` | 按天展开议程；默认 `from`=今天（UTC），`days`=7 |
 | `quickcal events <file.ics>` | 列出全部日程：起始时间、时长、标题、重复规则、提醒 |
+| `quickcal version`（或 `--version` / `-V`） | 显示版本号 |
 | `quickcal help` | 帮助 |
 
-CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`moon run` 自带 `moonrun`，无需本机 C 编译器）；核心库本身不依赖 `moonbitlang/x`。输出实录见 [`docs/demo-quick.txt`](docs/demo-quick.txt)、[`docs/demo-events.txt`](docs/demo-events.txt)、[`docs/demo-agenda.txt`](docs/demo-agenda.txt)。
+CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`moon run` 自带 `moonrun`，无需本机 C 编译器）；核心库本身不依赖 `moonbitlang/x`。输出实录见 [`docs/demo-quick.txt`](docs/demo-quick.txt)、[`docs/demo-events.txt`](docs/demo-events.txt)、[`docs/demo-agenda.txt`](docs/demo-agenda.txt)、[`docs/demo-check.txt`](docs/demo-check.txt)。
 
 ## 特性（ICS / RRULE 层）
 
@@ -225,7 +229,7 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── quick_wbtest.mbt    # 中文口语测试（14 个）
 ├── ical_wbtest.mbt     # ICS/RRULE/日期测试（22 个）
 ├── quickcal_bench_test.mbt # 性能基准（moon bench）
-├── cmd/main/main.mbt   # quickcal CLI：quick / events / agenda
+├── cmd/main/main.mbt   # quickcal CLI：quick / check / events / agenda / version
 ├── sample/             # 示例 .ics
 ├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录、性能基准（bench.txt）
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录

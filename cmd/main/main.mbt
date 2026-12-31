@@ -1,8 +1,14 @@
-// quickcal CLI：中文一句话 → 日程；以及 .ics 文件的 events / agenda 查看。
+// quickcal CLI：中文一句话 → 日程；以及 .ics 文件的 check / events / agenda 查看。
 //   moon run cmd/main -- quick "每周一 9:00 健身" --today 2026-12-26 --count 3
 //   moon run cmd/main -- quick "明天下午3点 开会" --ics
 //   moon run cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 7
 //   moon run cmd/main -- events sample/birthday-week.ics
+//   moon run cmd/main -- check sample/birthday-week.ics
+
+///|
+fn quickcal_version() -> String {
+  "0.1.3"
+}
 
 ///|
 fn weekday_cn(w : Int32) -> String {
@@ -20,7 +26,9 @@ fn weekday_cn(w : Int32) -> String {
 ///|
 fn usage() -> Unit {
   println(
-    "quickcal 0.1.0 —— 中文口语记日程，生成可导入手机日历的 .ics",
+    "quickcal " +
+    quickcal_version() +
+    " —— 中文口语记日程，生成可导入手机日历的 .ics",
   )
   println("")
   println("用法:")
@@ -36,12 +44,18 @@ fn usage() -> Unit {
   println(
     "          quickcal quick \"明天下午3点到5点 开会 提前15分钟\" --today 2026-12-26 --out meeting.ics",
   )
+  println("  quickcal check <file.ics>")
+  println(
+    "      校验 .ics 文件并输出日程数、重复规则、提醒与全天日程统计",
+  )
   println("  quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
   println(
     "      按天打印 [from, from+days) 区间内的议程；默认 from=今天(UTC)，days=7",
   )
   println("  quickcal events <file.ics>")
   println("      列出文件中的全部日程（含重复规则与提醒）")
+  println("  quickcal version | --version | -V")
+  println("      显示版本号")
   println("  quickcal help")
 }
 
@@ -133,6 +147,40 @@ fn cmd_events(cal : @ical.Calendar) -> Unit {
     )
     idx += 1
   }
+}
+
+///|
+fn cmd_check(cal : @ical.Calendar, path : String) -> Unit {
+  let mut recurring = 0
+  let mut with_alarm = 0
+  let mut all_day = 0
+  for ev in cal.events {
+    match ev.rrule {
+      Some(_) => recurring += 1
+      None => ()
+    }
+    if ev.alarm_minutes >= 0 {
+      with_alarm += 1
+    }
+    if ev.start.hour < 0 {
+      all_day += 1
+    }
+  }
+  println("检查通过: " + path)
+  println(
+    "日程: " +
+    cal.events.length().to_string() +
+    "（重复 " +
+    recurring.to_string() +
+    "，带提醒 " +
+    with_alarm.to_string() +
+    "，全天 " +
+    all_day.to_string() +
+    "）",
+  )
+  println(
+    "PRODID: " + (if cal.prodid != "" { cal.prodid } else { "（无）" }),
+  )
 }
 
 ///|
@@ -364,7 +412,11 @@ fn main {
     cmd_quick(args)
     return
   }
-  if cmd != "agenda" && cmd != "events" {
+  if cmd == "version" || cmd == "--version" || cmd == "-V" {
+    println("quickcal " + quickcal_version())
+    return
+  }
+  if cmd != "agenda" && cmd != "events" && cmd != "check" {
     println("未知命令: " + cmd)
     println("")
     usage()
@@ -377,6 +429,33 @@ fn main {
     return
   }
   let path = args[2]
+  if cmd == "check" {
+    if args.length() > 3 {
+      println("无法识别的参数: " + args[3])
+      @env.exit(1)
+      return
+    }
+    if !@fs.path_exists(path) {
+      println("文件不存在: " + path)
+      @env.exit(1)
+      return
+    }
+    let text = @fs.read_file_to_string(path) catch {
+      _ => {
+        println("读取文件失败: " + path)
+        @env.exit(1)
+        ""
+      }
+    }
+    match @ical.parse_ics(text) {
+      Ok(cal) => cmd_check(cal, path)
+      Err(e) => {
+        println("检查失败: " + e)
+        @env.exit(1)
+      }
+    }
+    return
+  }
   let mut from_s = ""
   let mut days = 7
   let mut i = 3
