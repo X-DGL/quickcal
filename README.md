@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-34%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-36%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 [![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
@@ -172,19 +172,38 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 34 passed, 0 failed（270 处断言）
-moon test --target wasm-gc     # 34 passed
-moon test --target js          # 34 passed
+moon test                      # 36 passed, 0 failed（294 处断言）
+moon test --target wasm-gc     # 36 passed
+moon test --target js          # 36 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
+moon bench --release --target wasm-gc   # 性能基准（见下）
 ```
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（14 个测试 / 约 115 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒 |
+| 中文口语（14 个测试 / 115 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒 |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
-| RRULE（5 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年） |
-| ICS（11 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口 |
+| RRULE（6 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询） |
+| ICS（12 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入） |
+
+## 性能
+
+基准命令：`moon bench --release --target wasm-gc`（基准文件 `quickcal_bench_test.mbt`，原始数据见 [`docs/bench.txt`](docs/bench.txt)，本机 Windows，2026-12-31）。
+
+| 场景 | 优化前 | 优化后 | 加速 |
+|---|---|---|---|
+| RRULE `FREQ=DAILY` 2000→2026 全年 | 10.03 µs | 3.45 µs | 2.9× |
+| RRULE `FREQ=WEEKLY;BYDAY=MO,WE,FR` 2010→2026-12 | 3.03 µs | 199 ns | 15.2× |
+| RRULE `FREQ=MONTHLY;BYMONTHDAY=15` 1990→2026 | 3.83 µs | 260 ns | 14.7× |
+| RRULE `FREQ=YEARLY` 1990→2026-12 | 308 ns | 35 ns | 8.8× |
+| RRULE `FREQ=DAILY;COUNT=100000` 远期窗口 | 11.88 µs | 3.45 µs | 3.4× |
+| `parse_ics` 500 个日程（约 130 KB） | 18.79 ms | 2.18 ms | 8.6× |
+| `Calendar::to_ics` 500 个日程 | 23.95 ms | 4.14 ms | 5.8× |
+| `unfold_lines` / `parse_content_line` / `parse_time_value` | 3.51 ms / 1.64 ms / 1.77 ms | 0.34 ms / 0.18 ms / 0.064 ms | 10.4× / 9.3× / 27.7× |
+| `fold_line` / `escape_text` | 888 µs / 846 µs | 31 µs / 37 µs | 28.7× / 22.7× |
+
+主要手段：① RRULE 展开直接跳到查询窗口起点（DAILY 算术下标、WEEKLY 按周定位、MONTHLY/YEARLY 无 COUNT 时按年月定位），不再从 DTSTART 逐项推演；② `trim_ascii` / `upper_ascii` / `fold_line` / `escape_text` / `unescape_text` 在"无需改动"时零拷贝返回原串；③ `unfold_lines` 对未折行直接按 UTF-16 码元下标切片；④ `parse_content_line` 在 `StringView` 上扫描切片，不转字符数组；⑤ `parse_ics` 逐行改用不分配的大小写无关比较，`parse_time_value` 按码元下标直读；⑥ `format_time` / `utc_stamp_from_ms` 直接写 `StringBuilder`，减少临时字符串拼接。
 
 ## 支持范围
 
@@ -204,10 +223,11 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
 ├── quick_wbtest.mbt    # 中文口语测试（14 个）
-├── ical_wbtest.mbt     # ICS/RRULE/日期测试（20 个）
+├── ical_wbtest.mbt     # ICS/RRULE/日期测试（22 个）
+├── quickcal_bench_test.mbt # 性能基准（moon bench）
 ├── cmd/main/main.mbt   # quickcal CLI：quick / events / agenda
 ├── sample/             # 示例 .ics
-├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录
+├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录、性能基准（bench.txt）
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录
 └── .github/workflows/  # CI：check --deny-warn + fmt + build(all targets) + test(all targets, debug & release)
 ```
