@@ -99,6 +99,8 @@ pub struct QuickEvent {
   interval : Int32
   duration_minutes : Int32
   alarm_minutes : Int32
+  monthly_ord : Int32
+  monthly_weekday : Int32
 }
 pub fn QuickEvent::to_event(Self) -> Event
 pub fn QuickEvent::to_rrule(Self) -> Rrule?
@@ -119,6 +121,7 @@ pub struct Rrule {
   count : Int32
   until : Date?
   byday : Array[Int32]
+  byday_nth : Array[(Int32, Int32)]
   bymonthday : Array[Int32]
 }
 pub fn Rrule::expand(Self, Date, Date, Date) -> Array[Date]

@@ -513,3 +513,79 @@ test "quick: 提前提醒" {
   let back = parse_ics(ics).unwrap()
   inspect(back.events[0].alarm_minutes, content="15")
 }
+
+///|
+test "quick: 每月第 N 个周 X / 最后一个周 X" {
+  let t = "2026-12-26"
+  inspect(
+    qfmt_x("每月第二个周二 10:00 例会", t),
+    content="例会|2027-01-12|10:00|monthly|1|0|-1",
+  )
+  inspect(
+    qfmt_x("每月最后一个周五 17:00 复盘", t),
+    content="复盘|2027-01-29|17:00|monthly|1|0|-1",
+  )
+  inspect(
+    qfmt_x("每两个月第一个周一 9:00 双周会", t),
+    content="双周会|2027-01-04|09:00|monthly|2|0|-1",
+  )
+  inspect(
+    qfmt_x("每月第2个周三 14:00 1对1", t),
+    content="1对1|2027-01-13|14:00|monthly|1|0|-1",
+  )
+  // 阳性锚定：本月还有符合条件的日期时落在本月（2026-12-31 是周四）
+  inspect(
+    qfmt("每月最后一个周四 9:00 盘点", t),
+    content="盘点|2026-12-31|09:00|monthly",
+  )
+  // RRULE 与展开
+  let q = parse_quick_add("每月第二个周二 10:00 例会", d(t))
+  match q.to_rrule() {
+    Some(r) => inspect(r.to_value(), content="FREQ=MONTHLY;BYDAY=2TU")
+    None => inspect("none", content="rrule")
+  }
+  inspect(
+    iso_list(q.to_event().dates_between(d(t), d("2027-03-31"))),
+    content="2027-01-12,2027-02-09,2027-03-09",
+  )
+  // 月间隔 + 序号
+  let q2 = parse_quick_add("每两个月第一个周一 9:00 双周会", d(t))
+  inspect(
+    iso_list(q2.to_event().dates_between(d(t), d("2027-06-01"))),
+    content="2027-01-04,2027-03-01,2027-05-03",
+  )
+  // 导出 .ics 带 BYDAY 序号并可回读
+  let ics = quick_to_ics("每月第二个周二 10:00 例会", d(t))
+  inspect(ics.contains("RRULE:FREQ=MONTHLY;BYDAY=2TU"), content="true")
+  let back = parse_ics(ics).unwrap()
+  inspect(
+    back.events[0].rrule.unwrap().to_value(),
+    content="FREQ=MONTHLY;BYDAY=2TU",
+  )
+}
+
+///|
+test "quick: 最后一个周 X 与间隔组合" {
+  let t = "2026-12-26"
+  // 12 月最后一个周五是 12-25，已过；下一次是 2027-01-29
+  inspect(
+    qfmt("每月最后一个周五 17:00 复盘", t),
+    content="复盘|2027-01-29|17:00|monthly",
+  )
+  // 带间隔的最后一个周 X：锚定 2027-01-29，之后每 3 个月最后一个周五
+  inspect(
+    qfmt_x("每3个月最后一个周五 9:00 结算", t),
+    content="结算|2027-01-29|09:00|monthly|3|0|-1",
+  )
+  let q = parse_quick_add("每3个月最后一个周五 9:00 结算", d(t))
+  match q.to_rrule() {
+    Some(r) =>
+      inspect(r.to_value(), content="FREQ=MONTHLY;INTERVAL=3;BYDAY=-1FR")
+    None => inspect("none", content="rrule")
+  }
+  // 2027-01-29 → 2027-04-30 → 2027-07-30
+  inspect(
+    iso_list(q.to_event().dates_between(d(t), d("2027-09-01"))),
+    content="2027-01-29,2027-04-30,2027-07-30",
+  )
+}

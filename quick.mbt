@@ -1,7 +1,7 @@
 // 中文口语日程解析：把「明天下午3点 开会」「每周一 9:00 健身」变成结构化日程。
 // 语法（从左到右，可省略）：
 //   [重复前缀] [日期前缀] 标题（时间可出现在标题任意位置）
-//   重复前缀：每天/每日、每周X、每周、每月N号、每年N月N日
+//   重复前缀：每天/每日、每周X、每周、每月N号、每月第N个周X、每月最后一个周X、每年N月N日
 //   日期前缀：今天/明天/后天/大后天、YYYY-MM-DD、N月N日、周X/星期X/下周X/下下周X、今晚/明晚/今早/明早
 //   时间：上午/下午/晚上/中午/凌晨… + N点[半|N分]，或 HH:MM / N:MM
 
@@ -26,6 +26,8 @@ pub struct QuickEvent {
   interval : Int32 // 每 N 天/周/月/年 的步长，默认 1
   duration_minutes : Int32 // 0 表示未指定（定时日程默认 60 分钟）
   alarm_minutes : Int32 // -1 表示无提醒
+  monthly_ord : Int32 // 0 表示无；否则「每月第 ord 个周 X」的序号（±1..±5）
+  monthly_weekday : Int32 // 0..6，仅当 monthly_ord != 0 有效
 }
 
 ///|
@@ -286,6 +288,93 @@ fn q_parse_every_n(
       None => ()
     }
     return Some((Yearly, today, used, iv))
+  }
+  None
+}
+
+///|
+/// 尝试解析「每月第 N 个周 X / 每月最后一个周 X / 每 N 个月第 N 个周 X」前缀，
+/// 返回 (锚定日期, 消耗字符数, 间隔, 序号, 星期)。锚定日期取今天或之后第一次符合条件的那天。
+fn q_try_monthly_nth(
+  cs : Array[Char],
+  today : Date,
+) -> (Date, Int32, Int32, Int32, Int32)? {
+  let n = cs.length()
+  let mut p = 0
+  let mut iv = 1
+  if q_startswith(cs, 0, "每月") {
+    p = 2
+  } else if q_startswith(cs, 0, "每隔") || q_startswith(cs, 0, "每") {
+    let start = if q_startswith(cs, 0, "每隔") { 2 } else { 1 }
+    let ng = match q_number(cs, start, 2) {
+      Some(x) => x
+      None => return None
+    }
+    let mut q = start + ng.1
+    if q < n && cs[q] == '个' {
+      q += 1
+    }
+    if q >= n || cs[q] != '月' || ng.0 < 1 || ng.0 > 99 {
+      return None
+    }
+    iv = ng.0
+    p = q + 1
+  } else {
+    return None
+  }
+  let mut sp = q_skip_spaces(cs, p)
+  if sp >= n {
+    return None
+  }
+  let mut ord = 0
+  if cs[sp] == '第' {
+    match q_number(cs, sp + 1, 2) {
+      Some(ng) =>
+        if ng.0 >= 1 && ng.0 <= 5 {
+          ord = ng.0
+          sp = sp + 1 + ng.1
+        } else {
+          return None
+        }
+      None => return None
+    }
+  } else if q_startswith(cs, sp, "最后") {
+    ord = -1
+    sp += 2
+    if sp < n && (cs[sp] == '一' || cs[sp] == '1') {
+      sp += 1
+    }
+  } else {
+    return None
+  }
+  if sp < n && cs[sp] == '个' {
+    sp += 1
+  }
+  let wd = match q_try_weekday(cs, sp) {
+    Some(x) => x
+    None => return None
+  }
+  let used = sp + wd.1
+  // 锚定：今天或之后第一次出现「当月第 ord 个星期 wd」的日期
+  let mut yy = today.year
+  let mut mm = today.month
+  let mut k = 0
+  while k < 120 {
+    match month_nth_weekday(yy, mm, wd.0, ord) {
+      Some(day) => {
+        let cand : Date = { year: yy, month: mm, day, }
+        if cand.to_days() >= today.to_days() {
+          return Some((cand, used, iv, ord, wd.0))
+        }
+      }
+      None => ()
+    }
+    mm += 1
+    if mm > 12 {
+      mm = 1
+      yy += 1
+    }
+    k += 1
   }
   None
 }
@@ -846,15 +935,28 @@ pub fn parse_quick_add(text : String, today : Date) -> QuickEvent {
   let mut date = today
   let mut forced = 0
   let mut interval = 1
+  let mut monthly_ord = 0
+  let mut monthly_wd = 0
   let n0 = cs.length()
-  match q_parse_repeat(cs, today) {
+  match q_try_monthly_nth(cs, today) {
     Some(r) => {
-      repeat = r.0
-      date = r.1
-      interval = r.3
-      cs = q_slice(cs, r.2, n0)
+      repeat = Monthly
+      date = r.0
+      interval = r.2
+      monthly_ord = r.3
+      monthly_wd = r.4
+      cs = q_slice(cs, r.1, n0)
     }
-    None => ()
+    None =>
+      match q_parse_repeat(cs, today) {
+        Some(r) => {
+          repeat = r.0
+          date = r.1
+          interval = r.3
+          cs = q_slice(cs, r.2, n0)
+        }
+        None => ()
+      }
   }
   // 提前N分钟/小时/天[提醒]（可出现在句首或句尾）
   let mut alarm_minutes = -1
@@ -1011,6 +1113,8 @@ pub fn parse_quick_add(text : String, today : Date) -> QuickEvent {
     interval,
     duration_minutes,
     alarm_minutes,
+    monthly_ord,
+    monthly_weekday: monthly_wd,
   }
 }
 
@@ -1026,6 +1130,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
         count: 0,
         until: None,
         byday: [],
+        byday_nth: [],
         bymonthday: [],
       })
     Weekly =>
@@ -1035,17 +1140,31 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
         count: 0,
         until: None,
         byday: [self.date.weekday()],
+        byday_nth: [],
         bymonthday: [],
       })
     Monthly =>
-      Some({
-        freq: Monthly,
-        interval: self.interval,
-        count: 0,
-        until: None,
-        byday: [],
-        bymonthday: [self.date.day],
-      })
+      if self.monthly_ord != 0 {
+        Some({
+          freq: Monthly,
+          interval: self.interval,
+          count: 0,
+          until: None,
+          byday: [],
+          byday_nth: [(self.monthly_ord, self.monthly_weekday)],
+          bymonthday: [],
+        })
+      } else {
+        Some({
+          freq: Monthly,
+          interval: self.interval,
+          count: 0,
+          until: None,
+          byday: [],
+          byday_nth: [],
+          bymonthday: [self.date.day],
+        })
+      }
     Yearly =>
       Some({
         freq: Yearly,
@@ -1053,6 +1172,7 @@ pub fn QuickEvent::to_rrule(self : QuickEvent) -> Rrule? {
         count: 0,
         until: None,
         byday: [],
+        byday_nth: [],
         bymonthday: [],
       })
   }

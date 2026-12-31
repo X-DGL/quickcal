@@ -735,3 +735,54 @@ test "ics: 快速路径边界（emoji 折行 / 小写输入）" {
   inspect(unescape_text("前\\😀后"), content="前😀后")
   inspect(unescape_text("尾\\"), content="尾\\")
 }
+
+///|
+test "rrule: MONTHLY BYDAY（普通与带序号）" {
+  // 每月第 2 个周二
+  let r1 = Rrule::parse("FREQ=MONTHLY;BYDAY=2TU").unwrap()
+  inspect(r1.to_value(), content="FREQ=MONTHLY;BYDAY=2TU")
+  inspect(
+    iso_list(r1.expand(d("2026-12-08"), d("2026-12-01"), d("2027-02-28"))),
+    content="2026-12-08,2027-01-12,2027-02-09",
+  )
+  // 每月最后一个周五
+  let r2 = Rrule::parse("FREQ=MONTHLY;BYDAY=-1FR").unwrap()
+  inspect(r2.to_value(), content="FREQ=MONTHLY;BYDAY=-1FR")
+  inspect(
+    iso_list(r2.expand(d("2026-12-25"), d("2026-12-01"), d("2027-01-31"))),
+    content="2026-12-25,2027-01-29",
+  )
+  // 普通 BYDAY：当月所有周一
+  let r3 = Rrule::parse("FREQ=MONTHLY;BYDAY=MO").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-12-07"), d("2026-12-01"), d("2026-12-31"))),
+    content="2026-12-07,2026-12-14,2026-12-21,2026-12-28",
+  )
+  // 第 5 个周一在只有 4 个周一的月份跳过
+  let r4 = Rrule::parse("FREQ=MONTHLY;BYDAY=5MO").unwrap()
+  inspect(
+    iso_list(r4.expand(d("2027-03-29"), d("2027-01-01"), d("2027-05-31"))),
+    content="2027-03-29,2027-05-31",
+  )
+  // COUNT 与带序号 BYDAY 组合（计数从 DTSTART 起算）
+  let r5 = Rrule::parse("FREQ=MONTHLY;BYDAY=2TU;COUNT=2").unwrap()
+  inspect(
+    iso_list(r5.expand(d("2026-12-08"), d("2027-01-01"), d("2027-12-31"))),
+    content="2027-01-12",
+  )
+  // BYMONTHDAY 与 BYDAY 取交集（黑色星期五：13 号且周五）
+  let r6 = Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=13;BYDAY=FR").unwrap()
+  inspect(
+    iso_list(r6.expand(d("2026-03-13"), d("2026-03-01"), d("2026-06-30"))),
+    content="2026-03-13",
+  )
+  // 解析：+1FR 规范化为 1FR；小写可接受；非法序号/频率受限报错
+  let r7 = Rrule::parse("FREQ=MONTHLY;BYDAY=+1FR").unwrap()
+  inspect(r7.to_value(), content="FREQ=MONTHLY;BYDAY=1FR")
+  let r8 = Rrule::parse("FREQ=MONTHLY;BYDAY=2tu").unwrap()
+  inspect(r8.to_value(), content="FREQ=MONTHLY;BYDAY=2TU")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=6MO") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=0MO") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=2XX") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=WEEKLY;BYDAY=2TU") is Err(_), content="true")
+}

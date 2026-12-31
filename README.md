@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-36%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-39%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 [![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
@@ -66,6 +66,8 @@ END:VCALENDAR
 | 每天 | `每天 7:30 背单词` | 今天起每天 07:30，`FREQ=DAILY` |
 | 每周 | `每周一 9:00 健身` / `每周三 20:00 羽毛球` | 下一个周一起每周 09:00 / 下一个周三起每周 20:00 |
 | 每月 | `每月15号 交房租` | 下一个 15 号起每月全天，`FREQ=MONTHLY;BYMONTHDAY=15` |
+| 每月第 N 个周 X | `每月第二个周二 10:00 例会` / `每月最后一个周五 17:00 复盘` | 2027-01-12 10:00，`FREQ=MONTHLY;BYDAY=2TU` / 2027-01-29 17:00，`FREQ=MONTHLY;BYDAY=-1FR` |
+| 月间隔 + 序号 | `每两个月第一个周一 9:00 双周会` / `每3个月最后一个周五 9:00 结算` | `FREQ=MONTHLY;INTERVAL=2;BYDAY=1MO` / `FREQ=MONTHLY;INTERVAL=3;BYDAY=-1FR` |
 | 每年 | `每年10月1日 国庆` | 下一个 10 月 1 日起每年全天，`FREQ=YEARLY` |
 | 每 N 间隔 | `每两天 浇花` / `每两周 周一 9:00 健身` / `每3个月 15号 交房租` | `FREQ=DAILY;INTERVAL=2` / `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` / `FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15` |
 | 偏移日期 | `三天后 交材料` / `两周后 复查` / `下个月15号 交房租` / `月底 交房租` | 2026-12-29 / 2027-01-09 / 2027-01-15 / 2026-12-31 |
@@ -79,6 +81,8 @@ END:VCALENDAR
 时段规则：`下午/傍晚/晚上 + 1..12` 转 24 小时制；`凌晨/早上/上午 12` 视为 0 点；`中午` 11 点前加 12；裸小时按字面。数字支持阿拉伯数字与中文数字（「三」「十」「十五」「二十三」，含大写「壹贰叁…」和「两」），两者可混用。重复前缀的锚定日期取「今天或之后第一次符合条件的那天」（`每月15号` 在 12-26 会锚到 1 月 15 日），保证展开结果都落在未来。
 
 区间与时长：`3点到5点` 的第二段时间没写时段时会沿用前半段的时段（`下午3点到5点` → 15:00–17:00），跨午夜自动按次日计算（`晚上10点到凌晨1点` → 3 小时）；没写区间时可以带时长（`2小时`、`1个半小时`、`40分钟`、`半小时`），未指定时长时定时日程默认 1 小时。`提前N分钟/小时/天` 会写成 `.ics` 的 `VALARM` 提醒（`--ics`/`--out` 时一并输出），可放在句首或句尾。
+
+序数重复：`每月第二个周二` / `每月第2个周三` / `每月最后一个周五` / `每两个月第一个周一` 会锚定到「今天或之后第一次符合条件的那天」，生成 `FREQ=MONTHLY;BYDAY=2TU` / `2WE` / `-1FR` / `INTERVAL=2;BYDAY=1MO`。序号支持第 1..5 个与「最后」（倒数第 1 个）；该月没有对应序号（如只有 4 个周一时的「第 5 个周一」）会自动跳过。
 
 ## 与已有 MoonBit 包的关系
 
@@ -168,7 +172,7 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 特性（ICS / RRULE 层）
 
 - **解析 `.ics`**：解折折叠行（CRLF/LF + 空格/Tab）、属性与参数（含引号参数里的 `;` `:`）、文本反转义、DATE / DATE-TIME（含 `Z`）
-- **重复规则**：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`、`BYMONTHDAY`，按 `[from, to]` 区间展开
+- **重复规则**：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`（含 `MONTHLY` 带序号 `2TU` / `-1FR` 与普通 `BYDAY`）、`BYMONTHDAY`（与 `BYDAY` 取交集），按 `[from, to]` 区间展开
 - **结束时间与闹钟**：`DTEND` 或 `DURATION`（`PT1H`、`P3D`…）；`VALARM/TRIGGER`（`-PT15M`、`-P1D`、`-PT1H30M`、`-P1W`…）换算成「提前 N 分钟」
 - **序列化**：生成合法 `VCALENDAR`，文本转义、75 字节折行、CRLF、`DTSTAMP` 自动生成、缺 UID 时兜底唯一
 - **错误处理**：`Result[T, String]` 返回可读错误（`DTSTART: 时间值日期不存在: 20260230`），不 panic
@@ -176,9 +180,9 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 36 passed, 0 failed（296 处断言）
-moon test --target wasm-gc     # 36 passed
-moon test --target js          # 36 passed
+moon test                      # 39 passed, 0 failed（326 处断言）
+moon test --target wasm-gc     # 39 passed
+moon test --target js          # 39 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 moon bench --release --target wasm-gc   # 性能基准（见下）
@@ -186,9 +190,9 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（14 个测试 / 115 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒 |
+| 中文口语（16 个测试 / 131 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
-| RRULE（6 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询） |
+| RRULE（7 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询）、MONTHLY BYDAY（普通/带序号 2TU、-1FR/与 BYMONTHDAY 交集） |
 | ICS（12 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入） |
 
 ## 性能
@@ -215,7 +219,7 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 |---|---|
 | 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日/每 N 天周月年）、日期前缀（含 N天后/两周后/下个月N号/月底）、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、时间区间与时长、提前提醒、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；更多模糊偏移（「过几天」「月底前」） |
 | VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID`、`RDATE`/`EXDATE` |
-| `BYDAY`（`MO,WE,FR`）、`BYMONTHDAY` | `BYDAY` 带序号（`2TU`）、`BYSETPOS`、`BYMONTH`/`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
+| `BYDAY`（`MO,WE,FR`；`MONTHLY` 支持带序号 `2TU` / `-1FR` 及普通 `BYDAY`）、`BYMONTHDAY`（含与 `BYDAY` 交集） | `YEARLY` 的 `BYDAY`/`BYMONTH`、`BYSETPOS`、`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
 
 ## 项目结构
 
@@ -226,8 +230,8 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── util.mbt            # 字符串切分、trim、大小写、整数解析
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
-├── quick_wbtest.mbt    # 中文口语测试（14 个）
-├── ical_wbtest.mbt     # ICS/RRULE/日期测试（22 个）
+├── quick_wbtest.mbt    # 中文口语测试（16 个）
+├── ical_wbtest.mbt     # ICS/RRULE/日期测试（23 个）
 ├── quickcal_bench_test.mbt # 性能基准（moon bench）
 ├── cmd/main/main.mbt   # quickcal CLI：quick / check / events / agenda / version
 ├── sample/             # 示例 .ics
