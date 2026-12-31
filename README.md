@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-39%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-43%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 [![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
@@ -71,6 +71,7 @@ END:VCALENDAR
 | 每年 | `每年10月1日 国庆` | 下一个 10 月 1 日起每年全天，`FREQ=YEARLY` |
 | 每 N 间隔 | `每两天 浇花` / `每两周 周一 9:00 健身` / `每3个月 15号 交房租` | `FREQ=DAILY;INTERVAL=2` / `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` / `FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15` |
 | 偏移日期 | `三天后 交材料` / `两周后 复查` / `下个月15号 交房租` / `月底 交房租` | 2026-12-29 / 2027-01-09 / 2027-01-15 / 2026-12-31 |
+| 节日（阴历/阳历） | `春节 10:00 拜年` / `中秋 18:00 团圆饭` / `国庆 10点 看阅兵` | 2027-02-06 10:00 / 2027-09-15 18:00 / 2027-10-01 10:00（锚定下一次该节日） |
 | 时间区间 | `明天下午3点到5点 开会` / `9:00-10:30 培训` | 2026-12-27 15:00–17:00（2 小时）/ 09:00–10:30 |
 | 时长 | `明天下午3点 开会 2小时` / `跑步 半小时` / `讨论 40分钟` | 结束 17:00 / 时长 30 分钟 / 40 分钟 |
 | 提前提醒 | `提前15分钟 明天下午3点 开会` / `提前1天 后天 体检` | 导出 `.ics` 带 `VALARM`（`TRIGGER:-PT15M` / `-P1D`） |
@@ -83,6 +84,8 @@ END:VCALENDAR
 区间与时长：`3点到5点` 的第二段时间没写时段时会沿用前半段的时段（`下午3点到5点` → 15:00–17:00），跨午夜自动按次日计算（`晚上10点到凌晨1点` → 3 小时）；没写区间时可以带时长（`2小时`、`1个半小时`、`40分钟`、`半小时`），未指定时长时定时日程默认 1 小时。`提前N分钟/小时/天` 会写成 `.ics` 的 `VALARM` 提醒（`--ics`/`--out` 时一并输出），可放在句首或句尾。
 
 序数重复：`每月第二个周二` / `每月第2个周三` / `每月最后一个周五` / `每两个月第一个周一` 会锚定到「今天或之后第一次符合条件的那天」，生成 `FREQ=MONTHLY;BYDAY=2TU` / `2WE` / `-1FR` / `INTERVAL=2;BYDAY=1MO`。序号支持第 1..5 个与「最后」（倒数第 1 个）；该月没有对应序号（如只有 4 个周一时的「第 5 个周一」）会自动跳过。
+
+节日：内置阳历固定节日（元旦、情人节、妇女节、植树节、愚人节、劳动节、青年节、儿童节、建党节、建军节、教师节、国庆节、平安夜、圣诞节）与阴历传统节日（春节、元宵节、龙抬头、端午节、七夕节、中秋节、重阳节、腊八节、小年、除夕），支持常见别名（`中秋`、`端午`、`元宵`、`国庆`、`五一`、`六一`、`过年`、`年三十` 等）。农历换算覆盖 1900–2099（`solar_to_lunar` / `lunar_to_solar`，根据年份数据表逐日校验）；节日名可作为日期前缀锚定下一次出现。`quickcal festival 2026` 列出全年节日，`agenda` 会在日期标题上标注节日（如 `2027-01-01 周五 · 元旦`），`quick` 输出会显示「节日: …」。二十四节气（清明等）暂未支持。
 
 ## 与已有 MoonBit 包的关系
 
@@ -155,6 +158,7 @@ moon run --target wasm-gc cmd/main -- quick "明天下午3点到5点 开会 提�
 moon run --target wasm-gc cmd/main -- check sample/birthday-week.ics
 moon run --target wasm-gc cmd/main -- events sample/birthday-week.ics
 moon run --target wasm-gc cmd/main -- agenda sample/birthday-week.ics --from 2026-12-26 --days 10
+moon run --target wasm-gc cmd/main -- festival 2026
 moon run --target wasm-gc cmd/main -- version
 ```
 
@@ -162,12 +166,13 @@ moon run --target wasm-gc cmd/main -- version
 |---|---|
 | `quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]` | 解析口语日程、展开未来 N 次；`--ics` 输出 `.ics` 文本，`--out` 直接写入文件 |
 | `quickcal check <file.ics>` | 校验 `.ics` 是否合法，输出日程数、重复 / 带提醒 / 全天统计；失败返回非零退出码 |
+| `quickcal festival [YYYY]` | 列出某公历年全部节日（阳历 + 阴历，阴历按农历 1900–2099 换算）；默认今年 |
 | `quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]` | 按天展开议程；默认 `from`=今天（UTC），`days`=7 |
 | `quickcal events <file.ics>` | 列出全部日程：起始时间、时长、标题、重复规则、提醒 |
 | `quickcal version`（或 `--version` / `-V`） | 显示版本号 |
 | `quickcal help` | 帮助 |
 
-CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`moon run` 自带 `moonrun`，无需本机 C 编译器）；核心库本身不依赖 `moonbitlang/x`。输出实录见 [`docs/demo-quick.txt`](docs/demo-quick.txt)、[`docs/demo-events.txt`](docs/demo-events.txt)、[`docs/demo-agenda.txt`](docs/demo-agenda.txt)、[`docs/demo-check.txt`](docs/demo-check.txt)。
+CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`moon run` 自带 `moonrun`，无需本机 C 编译器）；核心库本身不依赖 `moonbitlang/x`。输出实录见 [`docs/demo-quick.txt`](docs/demo-quick.txt)、[`docs/demo-events.txt`](docs/demo-events.txt)、[`docs/demo-agenda.txt`](docs/demo-agenda.txt)、[`docs/demo-check.txt`](docs/demo-check.txt)、[`docs/demo-festival.txt`](docs/demo-festival.txt)。
 
 ## 特性（ICS / RRULE 层）
 
@@ -176,13 +181,14 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 - **结束时间与闹钟**：`DTEND` 或 `DURATION`（`PT1H`、`P3D`…）；`VALARM/TRIGGER`（`-PT15M`、`-P1D`、`-PT1H30M`、`-P1W`…）换算成「提前 N 分钟」
 - **序列化**：生成合法 `VCALENDAR`，文本转义、75 字节折行、CRLF、`DTSTAMP` 自动生成、缺 UID 时兜底唯一
 - **错误处理**：`Result[T, String]` 返回可读错误（`DTSTART: 时间值日期不存在: 20260230`），不 panic
+- **农历与节日**：`solar_to_lunar` / `lunar_to_solar`（1900–2099，含闰月）、`festivals_on` / `festival_label` / `festival_next` / `festivals_in_year`（阳历 + 阴历节日，含除夕与常见别名）
 
 ## 测试
 
 ```bash
-moon test                      # 39 passed, 0 failed（326 处断言）
-moon test --target wasm-gc     # 39 passed
-moon test --target js          # 39 passed
+moon test                      # 43 passed, 0 failed（397 处断言）
+moon test --target wasm-gc     # 43 passed
+moon test --target js          # 43 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 moon bench --release --target wasm-gc   # 性能基准（见下）
@@ -190,10 +196,11 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（16 个测试 / 131 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X |
+| 中文口语（17 个测试 / 141 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X、节日（阴历/阳历及别名） |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
 | RRULE（7 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询）、MONTHLY BYDAY（普通/带序号 2TU、-1FR/与 BYMONTHDAY 交集） |
 | ICS（12 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入） |
+| 农历与节日（3 个 / 61 断言） | 公农历换算已知日期与闰月（2023 闰二月、2025 闰六月）、1900-01-31 至 2100-02-08 共 73058 天全量往返、HKO 修正临界年（2057/2089/2097）、范围与非法输入、节日识别/别名/下一次日期、全年节日列表排序 |
 
 ## 性能
 
@@ -220,6 +227,7 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 | 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日/每 N 天周月年）、日期前缀（含 N天后/两周后/下个月N号/月底）、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、时间区间与时长、提前提醒、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；更多模糊偏移（「过几天」「月底前」） |
 | VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID`、`RDATE`/`EXDATE` |
 | `BYDAY`（`MO,WE,FR`；`MONTHLY` 支持带序号 `2TU` / `-1FR` 及普通 `BYDAY`）、`BYMONTHDAY`（含与 `BYDAY` 交集） | `YEARLY` 的 `BYDAY`/`BYMONTH`、`BYSETPOS`、`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
+| 农历换算 1900–2099（含闰月）、阳历/阴历固定节日（正月初一春节…除夕；10 月 1 日国庆节…）与常见别名 | 二十四节气（如清明/冬至，需天文节气计算）；农历 1900 年前 / 2099 年后；农历节日只按非闰月计算 |
 
 ## 项目结构
 
@@ -227,15 +235,17 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── quick.mbt           # 中文口语日程解析 → QuickEvent → RRULE / Event / .ics
 ├── date.mbt            # 公历日期运算：civil <-> days、星期、闰年、ISO/basic 解析
+├── festival.mbt        # 农历换算（1900–2099）与阳历/阴历节日表、节日查询
 ├── util.mbt            # 字符串切分、trim、大小写、整数解析
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
-├── quick_wbtest.mbt    # 中文口语测试（16 个）
+├── quick_wbtest.mbt    # 中文口语测试（17 个）
 ├── ical_wbtest.mbt     # ICS/RRULE/日期测试（23 个）
+├── festival_wbtest.mbt # 农历与节日测试（3 个）
 ├── quickcal_bench_test.mbt # 性能基准（moon bench）
-├── cmd/main/main.mbt   # quickcal CLI：quick / check / events / agenda / version
+├── cmd/main/main.mbt   # quickcal CLI：quick / check / festival / events / agenda / version
 ├── sample/             # 示例 .ics
-├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录、性能基准（bench.txt）
+├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录、性能基准（bench.txt）、节日实录（demo-festival.txt）
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录
 └── .github/workflows/  # CI：check --deny-warn + fmt + build(all targets) + test(all targets, debug & release)
 ```
@@ -244,5 +254,6 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 
 - 规范：RFC 5545（iCalendar，文档参考，未复制代码）
 - 日期换算：Howard Hinnant 的 `civil_from_days` / `days_from_civil` 算法
+- 农历数据：年份表参考 MIT 许可的 [LunarCalendar](https://github.com/wolfhong/LunarCalendar) 年份数据（仅作事实数据参考，压缩编码与换算逻辑为本项目原创），并对照香港天文台公农历对照表核对、修正 2057/2089/2097 三个临界年
 - 行为对照：同作者 JS 原型 `schedule/core.js`（含 45 个 Node 测试，含中文口语解析），本项目为 MoonBit 原生重写
 - 许可证：[Apache-2.0](LICENSE)

@@ -589,3 +589,50 @@ test "quick: 最后一个周 X 与间隔组合" {
     content="2027-01-29,2027-04-30,2027-07-30",
   )
 }
+
+///|
+test "quick: 节日（阴历与阳历）" {
+  let t = "2026-12-26"
+  // 阴历节日
+  inspect(
+    qfmt_x("春节 10:00 拜年", t),
+    content="拜年|2027-02-06|10:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("除夕 20:00 年夜饭", t),
+    content="年夜饭|2027-02-05|20:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("中秋 18:00 团圆饭", t),
+    content="团圆饭|2027-09-15|18:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("元宵 9:00 吃汤圆", t),
+    content="吃汤圆|2027-02-20|09:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("端午 10点 包粽子", t),
+    content="包粽子|2027-06-09|10:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("腊八 8点 喝粥", t),
+    content="喝粥|2027-01-15|08:00|once|1|0|-1",
+  )
+  // 阳历节日
+  inspect(
+    qfmt_x("国庆 10点 看阅兵", t),
+    content="看阅兵|2027-10-01|10:00|once|1|0|-1",
+  )
+  inspect(
+    qfmt_x("元旦 9:00 跨年跑", t),
+    content="跨年跑|2027-01-01|09:00|once|1|0|-1",
+  )
+  // 当天即节日：2026-10-01 就是国庆节
+  inspect(
+    qfmt("国庆 10点 看阅兵", "2026-10-01"),
+    content="看阅兵|2026-10-01|10:00|once",
+  )
+  // 导出 .ics 日期为节日当天
+  let ics = quick_to_ics("春节 10:00 拜年", d(t))
+  inspect(ics.contains("DTSTART:20270206T100000"), content="true")
+}

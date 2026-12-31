@@ -30,6 +30,7 @@
 
 ```
 date.mbt   —— 不依赖任何包：Date、闰年、days_from_civil / civil_from_days、星期、解析格式化
+festival.mbt —— 依赖 date：农历年份数据表（1900–2099）、solar_to_lunar / lunar_to_solar、阳历/阴历节日表与查询
 util.mbt   —— 私有字符串工具（split / trim / 整数解析）
 rrule.mbt  —— 依赖 date：Freq / Rrule / parse / to_value / expand
 ics.mbt    —— 依赖 date + rrule + util + core/env：解折折行、转义、内容行、Time/Event/Calendar、parse_ics / to_ics
@@ -73,6 +74,7 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 29. **第二轮热路径收敛**：`Calendar::to_ics` 改为单个预分配容量的 `StringBuilder` + `emit_kv` / `emit_time_line`（短行直接写前缀与值、不拼接不折行；时间值直接写日期/时间数字；仅整行可能超 75 字节时才走 `fold_line` 慢路径，`TRIGGER` 固定行直接写）；`build_event` 一次遍历归类 8 个关心属性（同名取第一个）；`escape_text` / `unescape_text` 需要转义/反转义时也按码元下标分段写原串切片（保留 emoji 代理对）；`parse_duration_minutes` / `parse_trigger_minutes` 改为在裁剪串上按码元大小写无关扫描，不再复制大写串与字符数组；`Calendar::to_ics` 按事件数预分配容量减少扩容拷贝。
 30. **CLI `check` / `version`**：`check <file.ics>` 复用 `parse_ics` 校验文件并打印日程总数、重复 / 带提醒 / 全天统计与 PRODID，解析失败退出码 1；`version` / `--version` / `-V` 与帮助头部共用 `quickcal_version()` 单一版本来源（与 `moon.mod` 同步）；`help` 文本同步列出全部子命令。
 31. **MONTHLY `BYDAY`（含序号）与中文序数重复**：`Rrule` 增加 `byday_nth : Array[(Int32, Int32)]`（序号 ±1..±5, 星期 0..6）。解析 `BYDAY=2TU` / `-1FR` / `+1FR` / 小写（`parse_byday_item`），非 `MONTHLY` 带序号明确报错（`BYDAY 带序号目前仅支持 FREQ=MONTHLY`）。`MONTHLY` 展开支持：普通 `BYDAY`（当月所有匹配星期）、带序号 `BYDAY`（当月第 N 个 / 倒数第 N 个，该月无此序号则跳过，`month_nth_weekday` 计算）、`BYMONTHDAY` 与 `BYDAY` 取交集，当月候选日号排序去重（`sort_dedupe_ints`）后沿用原有 COUNT / UNTIL / 窗口逻辑。中文口语新增 `每月第N个周X` / `每月最后一个周X` / `每N个月第N个周X` / `每N个月最后一个周X`（`q_try_monthly_nth` 先于普通重复前缀解析），锚定今天或之后首次符合日期；`QuickEvent` 增加 `monthly_ord` / `monthly_weekday`，`to_rrule` 输出 `FREQ=MONTHLY;BYDAY=2TU` / `-1FR` / `INTERVAL=2;BYDAY=1MO` 等。
+32. **农历换算与节日**：新增 `festival.mbt`，内置 1900–2099 共 200 个农历年的压缩年份表（每年一个 Int32：bit 0..3 闰月月份、bit 4..15 十二个月大小月、bit 16 闰月大小），提供 `solar_to_lunar` / `lunar_to_solar`（含闰月与合法性校验，公历范围 1900-01-31 至 2100-02-08）。年份数据参考 MIT 许可的 LunarCalendar 年份表，并逐日对照香港天文台公农历对照表校验，修正 2057 / 2089 / 2097 三个临界年（各交换相邻两个月的大小月，年总天数不变），全部 73,058 天与对照表 0 差异。节日表分两类：阳历固定日期 14 个（元旦、情人节、妇女节、植树节、愚人节、劳动节、青年节、儿童节、建党节、建军节、教师节、国庆节、平安夜、圣诞节）与阴历 9 个固定日期（春节、元宵节、龙抬头、端午节、七夕节、中秋节、重阳节、腊八节、小年）+ 除夕（腊月最后一天，按实际月长计算）；提供 45 条别名（`中秋`/`端午`/`国庆`/`五一`/`过年`/`年三十` 等）、`match_festival_prefix` 最长前缀匹配、`festivals_on` / `festival_label` / `festival_next` / `festivals_in_year`。口语解析在 `q_parse_date` 开头尝试节日前缀，锚定今天或之后下一次节日；`quick` 输出显示「节日: …」，`agenda` 日期标题追加「· 节日」，新增 `quickcal festival [YYYY]` 列出全年节日。农历节日只按非闰月计算；二十四节气（清明/冬至等）未支持。
 
 ## 4. AI 使用披露
 
@@ -86,7 +88,8 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 | 文档 | AI 起草 README / DESIGN / 查重报告 | 作者校对命令输出、截图可复现 |
 | 查重与定位调整 | AI 扫描 `~/.moon/registry/index` 全量 4,802 个模块索引，发现 `moon-ical` 等 8 个 ICS/RRULE 实现与 `zhdate`，原定位重叠 | 作者确认把项目重心改为「中文口语 → 日程 → .ics」，旧 `ical` 专注点降级为基础层；全过程写入 `docs/查重报告.md` |
 | 后续功能完善 | AI 按路线图补充中文数字、时间区间与时长、每 N 间隔、偏移日期、提前提醒与 CLI `--out`，并同步测试与文档 | 逐项运行 `moon test`（三后端 34/34）、`moon check --deny-warn`、`moon fmt` 与 CLI 实测，核对 README/DESIGN/验收表的数字一致 |
-| 性能优化 | AI 分析热路径并实现 RRULE 窗口跳跃、字符串零拷贝快速路径、`StringView` 解析、减少序列化临时字符串，新增 `moon bench` 基准 | 对比优化前后基准（`docs/bench.txt`），补等价性/边界测试，三后端测试 36/36（现为 39/39）与 `moon check --deny-warn` 通过 |
+| 性能优化 | AI 分析热路径并实现 RRULE 窗口跳跃、字符串零拷贝快速路径、`StringView` 解析、减少序列化临时字符串，新增 `moon bench` 基准 | 对比优化前后基准（`docs/bench.txt`），补等价性/边界测试，三后端测试 36/36（现为 43/43）与 `moon check --deny-warn` 通过 |
+| 农历与节日 | AI 实现农历年份表解码、公农历换算与阳历/阴历节日表，接入口语解析与 CLI | 以独立农历库与香港天文台对照表交叉校验（73,058 天 0 差异）；新增 3 个农历/节日测试与口语节日测试；三后端 43/43 通过 |
 
 **AI 没有做的事**：没有从网上下载或复制第三方 iCalendar 实现；没有引入除 `moonbitlang/core`、`moonbitlang/x/fs`（仅 CLI 读文件）以外的依赖。API 参考自 RFC 5545 文档。
 
@@ -94,10 +97,10 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 
 ```
 $ moon test
-Total tests: 39, passed: 39, failed: 0.（39 个测试 / 326 处断言）
+Total tests: 43, passed: 43, failed: 0.（43 个测试 / 397 处断言）
 
 $ moon test --target wasm-gc / --target js
-各 39 passed, 0 failed
+各 43 passed, 0 failed
 
 $ moon check --deny-warn
 Finished. moon: ran 6 tasks, now up to date
@@ -132,20 +135,20 @@ to_ics 500 events    3.05 ms ±  54.36 µs   （优化前 23.95 ms）
 quick 1000 句    934.48 µs ±  23.65 µs
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish --dry-run
-validating packaged zip: _build/publish/X-DGL-quickcal-0.1.4.zip
+validating packaged zip: _build/publish/X-DGL-quickcal-0.1.5.zip
 running moon check on extracted package ... Check passed
 Server status: 202 Accepted
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish
 Server status: 200 OK
-→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.4，moon add 实测可拉取）
+→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.5，moon add 实测可拉取）
 ```
 
 > 注：本机 `moon package` / `moon publish` 因 moon 调子进程 mooncake 时的管道问题报 `os error 231`，改用等价的 `MOONCAKE_ALLOW_DIRECT=1 mooncake publish` 完成发布。
 
 ## 6. 已知限制与路线图
 
-- 0.2：`EXDATE`/`RECURRENCE-ID`、`YEARLY` 的 `BYDAY`/`BYMONTH`、多 VALARM、`过几天` 这类模糊偏移（中文数字、偏移日期、区间、时长、每 N 间隔、提前提醒、`MONTHLY` 的 `BYDAY` 序号已于 0.1 补齐）
+- 0.2：`EXDATE`/`RECURRENCE-ID`、`YEARLY` 的 `BYDAY`/`BYMONTH`、多 VALARM、`过几天` 这类模糊偏移、二十四节气（清明/冬至等，需天文节气计算）（中文数字、偏移日期、区间、时长、每 N 间隔、提前提醒、`MONTHLY` 的 `BYDAY` 序号、农历换算与固定节日已于 0.1 补齐）
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
 - 性能：RRULE 窗口跳跃、解析/序列化热路径优化已于 0.1.1–0.1.3 完成（基准见 `docs/bench.txt`）；下一步可做万级 VEVENT 的按天索引与增量解析

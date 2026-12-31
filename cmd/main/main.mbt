@@ -7,7 +7,7 @@
 
 ///|
 fn quickcal_version() -> String {
-  "0.1.4"
+  "0.1.5"
 }
 
 ///|
@@ -47,6 +47,10 @@ fn usage() -> Unit {
   println("  quickcal check <file.ics>")
   println(
     "      校验 .ics 文件并输出日程数、重复规则、提醒与全天日程统计",
+  )
+  println("  quickcal festival [YYYY]")
+  println(
+    "      列出某公历年全部节日（阳历 + 阴历，阴历按农历 1900–2099 换算）；默认今年",
   )
   println("  quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
   println(
@@ -184,6 +188,25 @@ fn cmd_check(cal : @ical.Calendar, path : String) -> Unit {
 }
 
 ///|
+fn cmd_festival(year : Int32) -> Unit {
+  let list = @ical.festivals_in_year(year)
+  println(year.to_string() + " 年节日（阳历 + 阴历）")
+  for item in list {
+    println(
+      item.0.to_iso() +
+      " " +
+      weekday_cn(item.0.weekday()) +
+      "  " +
+      item.1 +
+      "（" +
+      item.2 +
+      "）",
+    )
+  }
+  println("共 " + list.length().to_string() + " 个节日")
+}
+
+///|
 fn cmd_agenda(cal : @ical.Calendar, from : @ical.Date, days : Int32) -> Unit {
   let range_end = from.add_days(days - 1)
   println(
@@ -229,7 +252,13 @@ fn cmd_agenda(cal : @ical.Calendar, from : @ical.Date, days : Int32) -> Unit {
         a += 1
       }
       println("")
-      println(day.to_iso() + " " + weekday_cn(day.weekday()))
+      let flabel = @ical.festival_label(day)
+      println(
+        day.to_iso() +
+        " " +
+        weekday_cn(day.weekday()) +
+        (if flabel != "" { " · " + flabel } else { "" }),
+      )
       for ev in evs {
         total += 1
         println("  " + event_time(ev) + "  " + ev.summary + repeat_label(ev))
@@ -355,6 +384,10 @@ fn cmd_quick(args : Array[String]) -> Unit {
     today.to_iso() +
     "）",
   )
+  let fests = @ical.festivals_on(q.date)
+  if fests.length() > 0 {
+    println("节日: " + fests.join("、"))
+  }
   if q.hour >= 0 && q.duration_minutes > 0 {
     println("时长: " + dur_label(q.duration_minutes))
   }
@@ -414,6 +447,26 @@ fn main {
   }
   if cmd == "version" || cmd == "--version" || cmd == "-V" {
     println("quickcal " + quickcal_version())
+    return
+  }
+  if cmd == "festival" {
+    let mut year = today_utc().year
+    if args.length() >= 3 {
+      match to_int(args[2]) {
+        Some(y) if y >= 1901 && y <= 2099 => year = y
+        _ => {
+          println("年份需要 1901–2099 的整数")
+          @env.exit(1)
+          return
+        }
+      }
+    }
+    if args.length() > 3 {
+      println("无法识别的参数: " + args[3])
+      @env.exit(1)
+      return
+    }
+    cmd_festival(year)
     return
   }
   if cmd != "agenda" && cmd != "events" && cmd != "check" {

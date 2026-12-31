@@ -2,6 +2,8 @@
 package "X-DGL/quickcal"
 
 // Values
+pub fn canonical_festival(String) -> String?
+
 pub fn civil_from_days(Int32) -> Date
 
 pub fn days_from_civil(Int32, Int32, Int32) -> Int32
@@ -10,11 +12,25 @@ pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn escape_text(String) -> String
 
+pub fn festival_label(Date) -> String
+
+pub fn festival_next(String, Date) -> Date?
+
+pub fn festivals_in_year(Int32) -> Array[(Date, String, String)]
+
+pub fn festivals_on(Date) -> Array[String]
+
 pub fn fold_line(String) -> String
 
 pub fn from_days(Int32) -> Date
 
 pub fn is_leap(Int32) -> Bool
+
+pub fn lunar_to_solar(LunarDate) -> Date?
+
+pub fn lunar_year_days(Int32) -> Int32?
+
+pub fn match_festival_prefix(String) -> (String, Int32)?
 
 pub fn pad2(Int32) -> String
 
@@ -31,6 +47,8 @@ pub fn parse_quick_add(String, Date) -> QuickEvent
 pub fn parse_time_value(String, Bool) -> Result[Time, String]
 
 pub fn quick_to_ics(String, Date) -> String
+
+pub fn solar_to_lunar(Date) -> LunarDate?
 
 pub fn unescape_text(String) -> String
 
@@ -80,6 +98,14 @@ pub enum Freq {
   Weekly
   Monthly
   Yearly
+}
+
+#derive(Eq)
+pub struct LunarDate {
+  year : Int32
+  month : Int32
+  day : Int32
+  is_leap : Bool
 }
 
 pub struct Prop {

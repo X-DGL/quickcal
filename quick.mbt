@@ -482,9 +482,31 @@ fn q_concat(a : Array[Char], b : Array[Char]) -> Array[Char] {
 }
 
 ///|
+/// 尝试把句首的节日名（含别名）解析为「今天或之后下一次该节日」的公历日期。
+fn q_try_festival(cs : Array[Char], today : Date) -> (Date, Int32)? {
+  let sb = StringBuilder()
+  for c in cs {
+    sb.write(c)
+  }
+  match match_festival_prefix(sb.to_string()) {
+    Some(r) =>
+      match festival_next(r.0, today) {
+        Some(d) => Some((d, r.1))
+        None => None
+      }
+    None => None
+  }
+}
+
+///|
 /// 解析日期前缀，返回 (日期, 消耗字符数, 强制时段 0=无 1=早上 3=晚上)。
 fn q_parse_date(cs : Array[Char], today : Date) -> (Date, Int32, Int32)? {
   let n = cs.length()
+  // 节日（阳历 / 阴历，含别名），取下一次出现
+  match q_try_festival(cs, today) {
+    Some(r) => return Some((r.0, r.1, 0))
+    None => ()
+  }
   // 相对日
   if q_startswith(cs, 0, "大后天") {
     return Some((today.add_days(3), 3, 0))
