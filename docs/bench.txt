@@ -4,27 +4,27 @@ benchmark: moon bench --release --target wasm-gc（Windows 本机，2026-12-31�
 场景                                优化前        优化后        加速
 ----------------------------------------------------------------------
 RRULE DAILY 2000→2026 全年          10.03 µs      3.45 µs       2.9×
-RRULE WEEKLY MWF 2010→2026-12       3.03 µs       199.29 ns     15.2×
-RRULE MONTHLY 15th 1990→2026        3.83 µs       259.65 ns     14.7×
-RRULE YEARLY 1990→2026-12           307.54 ns     35.12 ns      8.8×
-RRULE DAILY COUNT=100000 远期窗口   11.88 µs      3.45 µs       3.4×
-ICS parse 500 events (~130 KB)      18.79 ms      2.18 ms       8.6×
-ICS to_ics 500 events               23.95 ms      4.14 ms       5.8×
-  ├ unfold_lines                    3.51 ms       336.55 µs     10.4×
-  ├ parse_content_line ×2000        1.64 ms       176.60 µs     9.3×
-  ├ parse_time_value ×2000          1.77 ms       63.97 µs      27.7×
-  ├ fold_line ×2000                 888.17 µs     30.98 µs      28.7×
-  └ escape_text ×2000               845.81 µs     37.26 µs      22.7×
-quick 解析 1000 句                  1.34 ms       934.48 µs     ~1.4×
+RRULE WEEKLY MWF 2010→2026-12       3.03 µs       205.19 ns     14.8×
+RRULE MONTHLY 15th 1990→2026        3.83 µs       266.44 ns     14.4×
+RRULE YEARLY 1990→2026-12           307.54 ns     34.83 ns      8.8×
+RRULE DAILY COUNT=100000 远期窗口   11.88 µs      3.60 µs       3.3×
+ICS parse 500 events (~130 KB)      18.79 ms      1.76 ms       10.7×
+ICS to_ics 500 events               23.95 ms      3.05 ms       7.9×
+  ├ unfold_lines                    3.51 ms       348.56 µs     10.1×
+  ├ parse_content_line ×2000        1.64 ms       177.61 µs     9.2×
+  ├ parse_time_value ×2000          1.77 ms       62.62 µs      28.3×
+  ├ fold_line ×2000                 888.17 µs     31.33 µs      28.3×
+  └ escape_text ×2000               845.81 µs     37.71 µs      22.4×
+quick 解析 1000 句                  1.34 ms       940.34 µs     ~1.4×
 
 优化后原始输出（节选）
 $ moon bench --release --target wasm-gc
 name                          time (mean ± σ)         range (min … max)
-daily 2000 -> 2026 全年            3.45 µs ± 116.66 ns     3.25 µs …   3.56 µs  in 10 ×  32215 runs
-weekly MWF 2010 -> 2026-12     199.29 ns ±   5.53 ns   191.93 ns … 209.16 ns  in 10 × 100000 runs
-monthly 15th 1990 -> 2026      259.65 ns ±   3.36 ns   256.13 ns … 266.23 ns  in 10 × 100000 runs
-yearly 1990 -> 2026-12          35.12 ns ±   2.84 ns    30.80 ns …  39.43 ns  in 10 × 100000 runs
-daily COUNT=100000 far window    3.45 µs ±  17.63 ns     3.42 µs …   3.48 µs  in 10 ×  28811 runs
-parse 500 events     2.18 ms ±  88.54 µs     2.10 ms …   2.34 ms  in 10 ×     46 runs
-to_ics 500 events    4.14 ms ±  57.78 µs     4.04 ms …   4.22 ms  in 10 ×     25 runs
-quick 1000 句    934.48 µs ±  23.65 µs   905.26 µs … 979.10 µs  in 10 ×    106 runs
+daily 2000 -> 2026 全年            3.45 µs ± 185.97 ns     3.27 µs …   3.88 µs  in 10 ×  30975 runs
+weekly MWF 2010 -> 2026-12     205.19 ns ±   4.85 ns   198.04 ns … 211.04 ns  in 10 × 100000 runs
+monthly 15th 1990 -> 2026      266.44 ns ±   4.75 ns   259.08 ns … 273.32 ns  in 10 × 100000 runs
+yearly 1990 -> 2026-12          34.83 ns ±   3.26 ns    30.41 ns …  39.71 ns  in 10 × 100000 runs
+daily COUNT=100000 far window    3.60 µs ± 149.94 ns     3.46 µs …   3.94 µs  in 10 ×  28536 runs
+parse 500 events     1.76 ms ±  56.29 µs     1.68 ms …   1.84 ms  in 10 ×     52 runs
+to_ics 500 events    3.05 ms ±  54.36 µs     2.95 ms …   3.13 ms  in 10 ×     33 runs
+quick 1000 句    940.34 µs ±  19.68 µs   916.15 µs … 973.20 µs  in 10 ×    106 runs

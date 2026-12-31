@@ -172,7 +172,8 @@ pub fn fold_line(line : String) -> String {
 }
 
 ///|
-/// 文本值转义：\\ ; , 换行。无需转义时原样返回（零拷贝）。
+/// 文本值转义：\\ ; , 换行。无需转义时原样返回（零拷贝）；
+/// 需要转义时按码元下标分段写原串切片，不转字符数组。
 pub fn escape_text(s : String) -> String {
   let n = s.length()
   let mut i = 0
@@ -189,26 +190,36 @@ pub fn escape_text(s : String) -> String {
     return s
   }
   let sb = StringBuilder()
-  for c in s.to_array() {
-    if c == '\\' {
-      sb.write("\\\\")
-    } else if c == ';' {
-      sb.write("\\;")
-    } else if c == ',' {
-      sb.write("\\,")
-    } else if c == '\n' {
-      sb.write("\\n")
-    } else if c == '\r' {
-      ()
-    } else {
-      sb.write(c)
+  let mut run = 0
+  i = 0
+  while i < n {
+    let u = s.at(i).to_int()
+    if u == 92 || u == 59 || u == 44 || u == 10 || u == 13 {
+      if i > run {
+        sb.write_view(s[run:i])
+      }
+      if u == 92 {
+        sb.write_string("\\\\")
+      } else if u == 59 {
+        sb.write_string("\\;")
+      } else if u == 44 {
+        sb.write_string("\\,")
+      } else if u == 10 {
+        sb.write_string("\\n")
+      }
+      run = i + 1
     }
+    i += 1
+  }
+  if run < n {
+    sb.write_view(s[run:n])
   }
   sb.to_string()
 }
 
 ///|
-/// 文本值反转义。没有反斜杠时原样返回（零拷贝）。
+/// 文本值反转义。没有反斜杠时原样返回（零拷贝）；
+/// 有反斜杠时也按码元下标分段写原串切片，不转字符数组。
 pub fn unescape_text(s : String) -> String {
   let n = s.length()
   let mut i = 0
@@ -223,30 +234,44 @@ pub fn unescape_text(s : String) -> String {
   if !has {
     return s
   }
-  let cs = s.to_array()
-  let len = cs.length()
   let sb = StringBuilder()
-  let mut j = 0
-  while j < len {
-    let c = cs[j]
-    if c == '\\' && j + 1 < len {
-      let nx = cs[j + 1]
-      if nx == 'n' || nx == 'N' {
-        sb.write('\n')
-      } else if nx == ',' {
-        sb.write(',')
-      } else if nx == ';' {
-        sb.write(';')
-      } else if nx == '\\' {
-        sb.write('\\')
-      } else {
-        sb.write(nx)
+  let mut run = 0
+  i = 0
+  while i < n {
+    let u = s.at(i).to_int()
+    if u == 92 && i + 1 < n {
+      if i > run {
+        sb.write_view(s[run:i])
       }
-      j += 2
+      let nx = s.at(i + 1).to_int()
+      let mut skip = 2
+      if nx == 110 || nx == 78 {
+        sb.write_char('\n')
+      } else if nx == 44 {
+        sb.write_char(',')
+      } else if nx == 59 {
+        sb.write_char(';')
+      } else if nx == 92 {
+        sb.write_char('\\')
+      } else if nx >= 0xD800 &&
+        nx <= 0xDBFF &&
+        i + 2 < n &&
+        s.at(i + 2).to_int() >= 0xDC00 &&
+        s.at(i + 2).to_int() <= 0xDFFF {
+        // 反斜杠后跟 emoji 等代理对：原样保留完整字符
+        sb.write_view(s[i + 1:i + 3])
+        skip = 3
+      } else {
+        sb.write_view(s[i + 1:i + 2])
+      }
+      i += skip
+      run = i
     } else {
-      sb.write(c)
-      j += 1
+      i += 1
     }
+  }
+  if run < n {
+    sb.write_view(s[run:n])
   }
   sb.to_string()
 }
@@ -380,25 +405,6 @@ pub fn Prop::param(self : Prop, key : String) -> String? {
 }
 
 ///|
-/// 从 [start, start+len) 取十进制整数。
-fn digits_at(cs : Array[Char], start : Int32, len : Int32) -> Int32? {
-  if start + len > cs.length() {
-    return None
-  }
-  let mut acc = 0
-  let mut i = 0
-  while i < len {
-    let c = cs[start + i]
-    if !is_digit(c) {
-      return None
-    }
-    acc = acc * 10 + (c.to_int() - '0'.to_int())
-    i += 1
-  }
-  Some(acc)
-}
-
-///|
 /// 从字符串 [start, start+len) 取十进制整数（UTF-16 码元下标）。
 fn digits_at_str(s : String, start : Int32, len : Int32) -> Int32? {
   if start + len > s.length() {
@@ -489,23 +495,33 @@ pub fn parse_time_value(
 }
 
 ///|
+fn upper_u(u : Int32) -> Int32 {
+  if u >= 97 && u <= 122 {
+    u - 32
+  } else {
+    u
+  }
+}
+
+///|
 /// 解析 TRIGGER 相对时长，如 "-PT15M"、"-P1D"、"-PT1H30M"；返回提前的分钟数（准时为 0）。
+/// 直接在裁剪后的字符串上按码元下标扫描，不复制大写串、不转字符数组。
 fn parse_duration_minutes(value : String) -> Int32? {
-  let v = upper_ascii(trim_ascii(value))
-  let cs = v.to_array()
-  let n = cs.length()
+  let v = trim_ascii(value)
+  let n = v.length()
   if n == 0 {
     return None
   }
   let mut i = 0
   let mut neg = false
-  if cs[0] == '-' {
+  let c0 = v.at(0).to_int()
+  if c0 == 45 {
     neg = true
     i = 1
-  } else if cs[0] == '+' {
+  } else if c0 == 43 {
     i = 1
   }
-  if i >= n || cs[i] != 'P' {
+  if i >= n || upper_u(v.at(i).to_int()) != 80 {
     return None
   }
   i += 1
@@ -514,11 +530,11 @@ fn parse_duration_minutes(value : String) -> Int32? {
   let mut num_start = -1
   let mut parts_count = 0
   while i < n {
-    let c = cs[i]
-    if c == 'T' {
+    let c = upper_u(v.at(i).to_int())
+    if c == 84 {
       in_time = true
       i += 1
-    } else if is_digit(c) {
+    } else if c >= 48 && c <= 57 {
       if num_start < 0 {
         num_start = i
       }
@@ -527,21 +543,21 @@ fn parse_duration_minutes(value : String) -> Int32? {
       if num_start < 0 {
         return None
       }
-      let num = match digits_at(cs, num_start, i - num_start) {
+      let num = match digits_at_str(v, num_start, i - num_start) {
         Some(x) => x
         None => return None
       }
       num_start = -1
       parts_count += 1
-      if c == 'W' {
+      if c == 87 {
         total_min += num * 7 * 1440
-      } else if c == 'D' {
+      } else if c == 68 {
         total_min += num * 1440
-      } else if c == 'H' && in_time {
+      } else if c == 72 && in_time {
         total_min += num * 60
-      } else if c == 'M' && in_time {
+      } else if c == 77 && in_time {
         total_min += num
-      } else if c == 'S' && in_time {
+      } else if c == 83 && in_time {
         ()
       } else {
         return None
@@ -562,12 +578,13 @@ fn parse_duration_minutes(value : String) -> Int32? {
 ///|
 /// 解析 VALARM 的 TRIGGER：相对时长返回提前的分钟数（准时为 0），绝对时间按准时处理。
 fn parse_trigger_minutes(value : String) -> Int32? {
-  let v = upper_ascii(trim_ascii(value))
-  let cs = v.to_array()
-  if cs.length() == 0 {
+  let v = trim_ascii(value)
+  let n = v.length()
+  if n == 0 {
     return None
   }
-  if is_digit(cs[0]) {
+  let c0 = v.at(0).to_int()
+  if c0 >= 48 && c0 <= 57 {
     // 绝对时间触发器（"YYYYMMDDTHHMMSSZ"）
     return Some(0)
   }
@@ -578,22 +595,35 @@ fn parse_trigger_minutes(value : String) -> Int32? {
 }
 
 ///|
-fn first_prop(props : Array[Prop], name : String) -> Prop? {
-  for p in props {
-    if p.name == name {
-      return Some(p)
-    }
-  }
-  None
-}
-
-///|
+/// 把 VEVENT 属性数组解析为 Event。一次遍历归类关心的属性（同名的取第一个），
+/// 避免对每个属性名重复扫描整个数组。
 fn build_event(
   props : Array[Prop],
   alarm_minutes : Int32,
 ) -> Result[Event, String] {
   let alert = if alarm_minutes < 0 { -1 } else { alarm_minutes }
-  let dtstart = match first_prop(props, "DTSTART") {
+  let mut p_dtstart : Prop? = None
+  let mut p_dtend : Prop? = None
+  let mut p_duration : Prop? = None
+  let mut p_rrule : Prop? = None
+  let mut p_uid : Prop? = None
+  let mut p_summary : Prop? = None
+  let mut p_description : Prop? = None
+  let mut p_location : Prop? = None
+  for p in props {
+    match p.name {
+      "DTSTART" => if p_dtstart is None { p_dtstart = Some(p) }
+      "DTEND" => if p_dtend is None { p_dtend = Some(p) }
+      "DURATION" => if p_duration is None { p_duration = Some(p) }
+      "RRULE" => if p_rrule is None { p_rrule = Some(p) }
+      "UID" => if p_uid is None { p_uid = Some(p) }
+      "SUMMARY" => if p_summary is None { p_summary = Some(p) }
+      "DESCRIPTION" => if p_description is None { p_description = Some(p) }
+      "LOCATION" => if p_location is None { p_location = Some(p) }
+      _ => ()
+    }
+  }
+  let dtstart = match p_dtstart {
     Some(p) => p
     None => return Err("VEVENT 缺少 DTSTART")
   }
@@ -605,7 +635,7 @@ fn build_event(
     Ok(t) => t
     Err(e) => return Err("DTSTART: " + e)
   }
-  let end : Time? = match first_prop(props, "DTEND") {
+  let end : Time? = match p_dtend {
     Some(p) => {
       let fd = match p.param("VALUE") {
         Some(v) => upper_ascii(v) == "DATE"
@@ -617,7 +647,7 @@ fn build_event(
       }
     }
     None =>
-      match first_prop(props, "DURATION") {
+      match p_duration {
         Some(p) =>
           match parse_duration_minutes(p.value) {
             Some(mins) =>
@@ -631,7 +661,7 @@ fn build_event(
         None => None
       }
   }
-  let rrule : Rrule? = match first_prop(props, "RRULE") {
+  let rrule : Rrule? = match p_rrule {
     Some(p) =>
       match Rrule::parse(p.value) {
         Ok(r) => Some(r)
@@ -639,11 +669,11 @@ fn build_event(
       }
     None => None
   }
-  let uid = match first_prop(props, "UID") {
+  let uid = match p_uid {
     Some(p) => trim_ascii(p.value)
     None => ""
   }
-  let summary = match first_prop(props, "SUMMARY") {
+  let summary = match p_summary {
     Some(p) => {
       let t = unescape_text(p.value)
       if t == "" {
@@ -654,11 +684,11 @@ fn build_event(
     }
     None => "未命名"
   }
-  let description = match first_prop(props, "DESCRIPTION") {
+  let description = match p_description {
     Some(p) => unescape_text(p.value)
     None => ""
   }
-  let location = match first_prop(props, "LOCATION") {
+  let location = match p_location {
     Some(p) => unescape_text(p.value)
     None => ""
   }
@@ -755,8 +785,8 @@ fn write_pad2(sb : StringBuilder, n : Int32) -> Unit {
 }
 
 ///|
-fn format_time(t : Time) -> String {
-  let sb = StringBuilder()
+/// 把 DATE / DATE-TIME 值直接写到输出缓冲（不生成中间字符串）。
+fn write_time_to(sb : StringBuilder, t : Time) -> Unit {
   let y = t.date.year
   if y < 1000 {
     write_pad2(sb, y / 100)
@@ -775,7 +805,15 @@ fn format_time(t : Time) -> String {
       sb.write_char('Z')
     }
   }
-  sb.to_string()
+}
+
+///|
+/// 写入一条时间属性行：前缀 + 日期/时间 + CRLF。
+/// 固定前缀与时间值合计不超过 75 字节（最长 19+15=34），无需折行。
+fn emit_time_line(out : StringBuilder, prefix : String, t : Time) -> Unit {
+  out.write_string(prefix)
+  write_time_to(out, t)
+  out.write_string("\r\n")
 }
 
 ///|
@@ -823,69 +861,126 @@ fn utc_stamp_from_ms(ms : UInt64) -> String {
 }
 
 ///|
-/// 序列化为 .ics 文本（CRLF 换行、75 字节折行）。
+fn emit_lit(out : StringBuilder, lit : String) -> Unit {
+  out.write_string(lit)
+  out.write_string("\r\n")
+}
+
+///|
+/// 把「ASCII 前缀 + 值」作为一条内容行写入 out，并按 75 字节折行。
+/// 前缀为 ASCII（长度即字节数）；整行不超过 75 字节时直接写入，不拼接临时串。
+fn emit_kv(out : StringBuilder, prefix : String, value : String) -> Unit {
+  let n = value.length()
+  let mut bytes = prefix.length()
+  let mut i = 0
+  let mut fits = bytes <= 75
+  if fits {
+    while i < n {
+      let u = value.at(i).to_int()
+      if u < 0x80 {
+        bytes += 1
+      } else if u < 0x800 {
+        bytes += 2
+      } else if u >= 0xD800 && u <= 0xDBFF {
+        bytes += 4
+        if i + 1 < n {
+          let u2 = value.at(i + 1).to_int()
+          if u2 >= 0xDC00 && u2 <= 0xDFFF {
+            i += 1
+          }
+        }
+      } else {
+        bytes += 3
+      }
+      if bytes > 75 {
+        fits = false
+        break
+      }
+      i += 1
+    }
+  }
+  if fits {
+    out.write_string(prefix)
+    out.write_string(value)
+    out.write_string("\r\n")
+  } else {
+    out.write_string(fold_line(prefix + value))
+    out.write_string("\r\n")
+  }
+}
+
+///|
+/// 序列化为 .ics 文本（CRLF 换行、75 字节折行）。直接写入单个 StringBuilder。
 pub fn Calendar::to_ics(self : Calendar) -> String {
-  let lines : Array[String] = []
-  lines.push("BEGIN:VCALENDAR")
-  lines.push("VERSION:2.0")
-  lines.push(
-    "PRODID:" +
-    (if self.prodid != "" { self.prodid } else { "-//X-DGL//quickcal//CN" }),
+  // 按事件数预估输出长度，减少 StringBuilder 扩容拷贝
+  let out = StringBuilder(capacity=128 + self.events.length() * 256)
+  emit_lit(out, "BEGIN:VCALENDAR")
+  emit_lit(out, "VERSION:2.0")
+  emit_kv(
+    out,
+    "PRODID:",
+    if self.prodid != "" {
+      self.prodid
+    } else {
+      "-//X-DGL//quickcal//CN"
+    },
   )
-  lines.push("CALSCALE:GREGORIAN")
+  emit_lit(out, "CALSCALE:GREGORIAN")
   let stamp = utc_stamp_from_ms(@env.now())
   let mut ev_idx = 0
   for ev in self.events {
-    let uid = if ev.uid != "" {
-      ev.uid
+    let generated_uid : String? = if ev.uid != "" {
+      None
     } else {
-      "quickcal-" + stamp + "-" + ev_idx.to_string()
+      Some("quickcal-" + stamp + "-" + ev_idx.to_string())
     }
     ev_idx += 1
-    lines.push("BEGIN:VEVENT")
-    lines.push("UID:" + uid)
-    lines.push("DTSTAMP:" + stamp)
+    emit_lit(out, "BEGIN:VEVENT")
+    match generated_uid {
+      Some(u) => emit_kv(out, "UID:", u)
+      None => emit_kv(out, "UID:", ev.uid)
+    }
+    emit_kv(out, "DTSTAMP:", stamp)
     if ev.start.hour < 0 {
-      lines.push("DTSTART;VALUE=DATE:" + format_time(ev.start))
+      emit_time_line(out, "DTSTART;VALUE=DATE:", ev.start)
     } else {
-      lines.push("DTSTART:" + format_time(ev.start))
+      emit_time_line(out, "DTSTART:", ev.start)
     }
     let e = match ev.end {
       Some(x) => x
       None => default_end(ev.start)
     }
     if e.hour < 0 {
-      lines.push("DTEND;VALUE=DATE:" + format_time(e))
+      emit_time_line(out, "DTEND;VALUE=DATE:", e)
     } else {
-      lines.push("DTEND:" + format_time(e))
+      emit_time_line(out, "DTEND:", e)
     }
-    lines.push("SUMMARY:" + escape_text(ev.summary))
+    let esc_summary = escape_text(ev.summary)
+    emit_kv(out, "SUMMARY:", esc_summary)
     if ev.description != "" {
-      lines.push("DESCRIPTION:" + escape_text(ev.description))
+      emit_kv(out, "DESCRIPTION:", escape_text(ev.description))
     }
     if ev.location != "" {
-      lines.push("LOCATION:" + escape_text(ev.location))
+      emit_kv(out, "LOCATION:", escape_text(ev.location))
     }
     match ev.rrule {
-      Some(r) => lines.push("RRULE:" + r.to_value())
+      Some(r) => emit_kv(out, "RRULE:", r.to_value())
       None => ()
     }
     if ev.alarm_minutes >= 0 {
-      lines.push("BEGIN:VALARM")
-      lines.push("ACTION:DISPLAY")
-      lines.push("DESCRIPTION:" + escape_text(ev.summary))
-      lines.push("TRIGGER:-PT" + ev.alarm_minutes.to_string() + "M")
-      lines.push("END:VALARM")
+      emit_lit(out, "BEGIN:VALARM")
+      emit_lit(out, "ACTION:DISPLAY")
+      emit_kv(out, "DESCRIPTION:", esc_summary)
+      // TRIGGER:-PT<分钟>M 永远远短于 75 字节，直接写
+      out.write_string("TRIGGER:-PT")
+      out.write_string(ev.alarm_minutes.to_string())
+      out.write_string("M\r\n")
+      emit_lit(out, "END:VALARM")
     }
-    lines.push("END:VEVENT")
+    emit_lit(out, "END:VEVENT")
   }
-  lines.push("END:VCALENDAR")
-  let sb = StringBuilder()
-  for l in lines {
-    sb.write(fold_line(l))
-    sb.write("\r\n")
-  }
-  sb.to_string()
+  emit_lit(out, "END:VCALENDAR")
+  out.to_string()
 }
 
 ///|

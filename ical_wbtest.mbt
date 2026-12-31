@@ -731,4 +731,7 @@ test "ics: 快速路径边界（emoji 折行 / 小写输入）" {
   inspect(p.name, content="DTSTART")
   inspect(opt_str(p.param("VALUE")), content="date")
   inspect(p.value, content="20261226")
+  // 反转义：反斜杠后跟 emoji 代理对要完整保留；行尾孤立反斜杠原样保留
+  inspect(unescape_text("前\\😀后"), content="前😀后")
+  inspect(unescape_text("尾\\"), content="尾\\")
 }

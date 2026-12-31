@@ -172,7 +172,7 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 36 passed, 0 failed（294 处断言）
+moon test                      # 36 passed, 0 failed（296 处断言）
 moon test --target wasm-gc     # 36 passed
 moon test --target js          # 36 passed
 moon check --deny-warn         # 零告警
@@ -194,16 +194,16 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 | 场景 | 优化前 | 优化后 | 加速 |
 |---|---|---|---|
 | RRULE `FREQ=DAILY` 2000→2026 全年 | 10.03 µs | 3.45 µs | 2.9× |
-| RRULE `FREQ=WEEKLY;BYDAY=MO,WE,FR` 2010→2026-12 | 3.03 µs | 199 ns | 15.2× |
-| RRULE `FREQ=MONTHLY;BYMONTHDAY=15` 1990→2026 | 3.83 µs | 260 ns | 14.7× |
+| RRULE `FREQ=WEEKLY;BYDAY=MO,WE,FR` 2010→2026-12 | 3.03 µs | 205 ns | 14.8× |
+| RRULE `FREQ=MONTHLY;BYMONTHDAY=15` 1990→2026 | 3.83 µs | 266 ns | 14.4× |
 | RRULE `FREQ=YEARLY` 1990→2026-12 | 308 ns | 35 ns | 8.8× |
-| RRULE `FREQ=DAILY;COUNT=100000` 远期窗口 | 11.88 µs | 3.45 µs | 3.4× |
-| `parse_ics` 500 个日程（约 130 KB） | 18.79 ms | 2.18 ms | 8.6× |
-| `Calendar::to_ics` 500 个日程 | 23.95 ms | 4.14 ms | 5.8× |
-| `unfold_lines` / `parse_content_line` / `parse_time_value` | 3.51 ms / 1.64 ms / 1.77 ms | 0.34 ms / 0.18 ms / 0.064 ms | 10.4× / 9.3× / 27.7× |
-| `fold_line` / `escape_text` | 888 µs / 846 µs | 31 µs / 37 µs | 28.7× / 22.7× |
+| RRULE `FREQ=DAILY;COUNT=100000` 远期窗口 | 11.88 µs | 3.60 µs | 3.3× |
+| `parse_ics` 500 个日程（约 130 KB） | 18.79 ms | 1.76 ms | **10.7×** |
+| `Calendar::to_ics` 500 个日程 | 23.95 ms | 3.05 ms | **7.9×** |
+| `unfold_lines` / `parse_content_line` / `parse_time_value` | 3.51 ms / 1.64 ms / 1.77 ms | 0.35 ms / 0.18 ms / 0.063 ms | 10.1× / 9.2× / 28.3× |
+| `fold_line` / `escape_text` | 888 µs / 846 µs | 31 µs / 38 µs | 28.3× / 22.4× |
 
-主要手段：① RRULE 展开直接跳到查询窗口起点（DAILY 算术下标、WEEKLY 按周定位、MONTHLY/YEARLY 无 COUNT 时按年月定位），不再从 DTSTART 逐项推演；② `trim_ascii` / `upper_ascii` / `fold_line` / `escape_text` / `unescape_text` 在"无需改动"时零拷贝返回原串；③ `unfold_lines` 对未折行直接按 UTF-16 码元下标切片；④ `parse_content_line` 在 `StringView` 上扫描切片，不转字符数组；⑤ `parse_ics` 逐行改用不分配的大小写无关比较，`parse_time_value` 按码元下标直读；⑥ `format_time` / `utc_stamp_from_ms` 直接写 `StringBuilder`，减少临时字符串拼接。
+主要手段：① RRULE 展开直接跳到查询窗口起点（DAILY 算术下标、WEEKLY 按周定位、MONTHLY/YEARLY 无 COUNT 时按年月定位），不再从 DTSTART 逐项推演；② `trim_ascii` / `upper_ascii` / `fold_line` / `escape_text` / `unescape_text` 在"无需改动"时零拷贝返回原串，需要转义/反转义时按码元下标分段写原串切片；③ `unfold_lines` 对未折行直接按 UTF-16 码元下标切片；④ `parse_content_line` 在 `StringView` 上扫描切片，不转字符数组；⑤ `parse_ics` 逐行改用不分配的大小写无关比较，`build_event` 一次遍历归类属性，`parse_time_value` / 时长解析按码元下标直读；⑥ `Calendar::to_ics` 直接写入预分配容量的 `StringBuilder`（短行不拼接不折行、时间值直写，长行才走折行慢路径），`utc_stamp_from_ms` 直接写缓冲。
 
 ## 支持范围
 
