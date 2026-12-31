@@ -626,3 +626,109 @@ test "ics: 单次日程日期窗口" {
     content="",
   )
 }
+
+///|
+test "rrule: 窗口跳跃等价（COUNT / UNTIL / INTERVAL / BYDAY）" {
+  // DAILY + COUNT：从中间窗口查，之前的发生仍占计数
+  let r1 = Rrule::parse("FREQ=DAILY;COUNT=5").unwrap()
+  inspect(
+    iso_list(r1.expand(d("2026-12-20"), d("2026-12-24"), d("2026-12-31"))),
+    content="2026-12-24",
+  )
+  let r2 = Rrule::parse("FREQ=DAILY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-12-20"), d("2026-12-24"), d("2026-12-31"))),
+    content="",
+  )
+  // DAILY + INTERVAL + UNTIL
+  let r3 = Rrule::parse("FREQ=DAILY;INTERVAL=2;UNTIL=20260115").unwrap()
+  inspect(
+    iso_list(r3.expand(d("2026-01-01"), d("2026-01-10"), d("2026-01-20"))),
+    content="2026-01-11,2026-01-13,2026-01-15",
+  )
+  // UNTIL 早于 from：结果为空
+  let r4 = Rrule::parse("FREQ=DAILY;UNTIL=20260105").unwrap()
+  inspect(
+    iso_list(r4.expand(d("2026-01-01"), d("2026-01-10"), d("2026-01-20"))),
+    content="",
+  )
+  // WEEKLY 远期窗口
+  let r5 = Rrule::parse("FREQ=WEEKLY;BYDAY=MO,WE,FR").unwrap()
+  inspect(
+    iso_list(r5.expand(d("2010-01-04"), d("2026-12-01"), d("2026-12-31"))),
+    content="2026-12-02,2026-12-04,2026-12-07,2026-12-09,2026-12-11,2026-12-14,2026-12-16,2026-12-18,2026-12-21,2026-12-23,2026-12-25,2026-12-28,2026-12-30",
+  )
+  // WEEKLY + COUNT：跳跃后计数正确（首周早于 DTSTART 的 MO 不计数）
+  let r6 = Rrule::parse("FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5").unwrap()
+  inspect(
+    iso_list(r6.expand(d("2026-12-02"), d("2026-12-10"), d("2026-12-20"))),
+    content="2026-12-14,2026-12-16",
+  )
+  // WEEKLY + COUNT 在窗口前已耗尽
+  let r7 = Rrule::parse("FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10").unwrap()
+  inspect(
+    iso_list(r7.expand(d("2010-01-04"), d("2026-01-05"), d("2026-01-18"))),
+    content="",
+  )
+  // MONTHLY + INTERVAL 跳跃
+  let r8 = Rrule::parse("FREQ=MONTHLY;INTERVAL=3").unwrap()
+  inspect(
+    iso_list(r8.expand(d("2026-01-15"), d("2026-05-01"), d("2026-12-31"))),
+    content="2026-07-15,2026-10-15",
+  )
+  // MONTHLY + COUNT 在窗口前已耗尽
+  let r9 = Rrule::parse("FREQ=MONTHLY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r9.expand(d("2026-01-15"), d("2026-06-01"), d("2026-12-31"))),
+    content="",
+  )
+  // MONTHLY + UNTIL
+  let r10 = Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=15;UNTIL=20260430").unwrap()
+  inspect(
+    iso_list(r10.expand(d("2026-01-15"), d("2026-03-01"), d("2026-12-31"))),
+    content="2026-03-15,2026-04-15",
+  )
+  // YEARLY 远期窗口 / COUNT 耗尽
+  let r11 = Rrule::parse("FREQ=YEARLY").unwrap()
+  inspect(
+    iso_list(r11.expand(d("1990-10-01"), d("2027-01-01"), d("2027-12-31"))),
+    content="2027-10-01",
+  )
+  let r12 = Rrule::parse("FREQ=YEARLY;COUNT=3").unwrap()
+  inspect(
+    iso_list(r12.expand(d("2020-10-01"), d("2026-01-01"), d("2026-12-31"))),
+    content="",
+  )
+}
+
+///|
+test "ics: 快速路径边界（emoji 折行 / 小写输入）" {
+  // 含 emoji（代理对）的长行：折行后再解折应还原
+  let mut long = "SUMMARY:"
+  let mut i = 0
+  while i < 20 {
+    long = long + "😀会议"
+    i += 1
+  }
+  let folded = fold_line(long)
+  inspect(folded.contains("\r\n "), content="true")
+  let back = unfold_lines(folded)
+  inspect(back.length(), content="1")
+  inspect(back[0] == long, content="true")
+  // 小写日历文件也能解析
+  let cal = parse_ics(
+    "begin:vcalendar\r\nbegin:vevent\r\nuid:low\r\ndtstart:20261226t090000z\r\nsummary:小写\r\nend:vevent\r\nend:vcalendar",
+  ).unwrap()
+  inspect(cal.events.length(), content="1")
+  inspect(cal.events[0].summary, content="小写")
+  inspect(cal.events[0].start.hour, content="9")
+  inspect(cal.events[0].start.utc, content="true")
+  // parse_time_value 接受小写 t / z
+  let t = parse_time_value("20261201t090000z", false).unwrap()
+  inspect(t.hour, content="9")
+  inspect(t.utc, content="true")
+  let p = parse_content_line("dtstart;value=date:20261226").unwrap()
+  inspect(p.name, content="DTSTART")
+  inspect(opt_str(p.param("VALUE")), content="date")
+  inspect(p.value, content="20261226")
+}

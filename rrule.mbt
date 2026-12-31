@@ -211,8 +211,18 @@ pub fn Rrule::to_value(self : Rrule) -> String {
 }
 
 ///|
+/// 正数向上取整除法：a >= 0，b > 0。
+fn ceil_div_pos(a : Int32, b : Int32) -> Int32 {
+  (a + b - 1) / b
+}
+
+///|
 /// 按 RRULE 展开，返回 [from, to] 闭区间内的所有发生日期（升序、去重）。
 /// 计数（COUNT）与截止（UNTIL）从 DTSTART 起算，早于 from 的发生也占计数。
+///
+/// 优化：查询窗口 [from, to] 远离 DTSTART 时，DAILY/WEEKLY/MONTHLY/YEARLY
+/// 直接算出窗口起点对应的迭代序号，跳过窗口之前的候选（COUNT 仍按算术补齐），
+/// 不再从 DTSTART 逐个推演到 from。
 pub fn Rrule::expand(
   self : Rrule,
   start : Date,
@@ -230,14 +240,28 @@ pub fn Rrule::expand(
     Some(u) => u.to_days()
     None => 99999999
   }
+  // 所有发生都必须 <= until；若 from 已越过 until，结果必为空
+  if from_days > until_days {
+    return out
+  }
+  let limit = if to_days < until_days { to_days } else { until_days }
   let mut emitted = 0
   let mut steps = 0
   match self.freq {
     Daily => {
-      let mut cur = start_days
+      let iv = self.interval
+      // 第一个日期 >= from 的迭代序号
+      let k = if from_days > start_days {
+        ceil_div_pos(from_days - start_days, iv)
+      } else {
+        0
+      }
+      // 被跳过的前 k 次发生（都 <= from 且未越过 limit）已消耗的计数
+      emitted = k
+      let mut cur = start_days + k * iv
       while steps < 400000 {
         steps += 1
-        if cur > to_days || cur > until_days {
+        if cur > limit {
           break
         }
         if self.count > 0 && emitted >= self.count {
@@ -247,7 +271,7 @@ pub fn Rrule::expand(
         if cur >= from_days {
           out.push(civil_from_days(cur))
         }
-        cur += self.interval
+        cur += iv
       }
     }
     Weekly => {
@@ -262,11 +286,31 @@ pub fn Rrule::expand(
       }
       let sorted_idx = sort_ints(idxs)
       let week_start = start_days - (start.weekday() + 6) % 7
+      let step_days = 7 * self.interval
+      let n_idx = sorted_idx.length()
+      let max_idx = if n_idx > 0 { sorted_idx[n_idx - 1] } else { 0 }
+      // 第一个"最晚候选 >= from"的周序号
       let mut w = 0
+      if from_days > week_start + max_idx {
+        w = ceil_div_pos(from_days - max_idx - week_start, step_days)
+      }
+      if w > 0 {
+        // 被跳过的周里已发生的次数：每周 n_idx 次，但第 0 周里早于 start 的候选不算
+        let mut skip_first = 0
+        let mut j = 0
+        while j < n_idx {
+          if week_start + sorted_idx[j] < start_days {
+            skip_first += 1
+          }
+          j += 1
+        }
+        emitted = w * n_idx - skip_first
+      }
+      steps = w
       while steps < 200000 {
         steps += 1
-        let base = week_start + w * 7 * self.interval
-        if base > to_days {
+        let base = week_start + w * step_days
+        if base > limit {
           break
         }
         let mut done = false
@@ -276,7 +320,7 @@ pub fn Rrule::expand(
             break
           }
           let cand = base + idx
-          if cand > until_days || cand > to_days {
+          if cand > limit {
             done = true
             break
           }
@@ -300,13 +344,19 @@ pub fn Rrule::expand(
       } else {
         [start.day]
       }
+      let start_total = start.year * 12 + (start.month - 1)
+      let from_total = from.year * 12 + (from.month - 1)
       let mut k = 0
+      if self.count == 0 && from_total > start_total {
+        k = ceil_div_pos(from_total - start_total, self.interval)
+      }
+      steps = k
       while steps < 48000 {
         steps += 1
-        let total = start.year * 12 + (start.month - 1) + k * self.interval
+        let total = start_total + k * self.interval
         let y = total / 12
         let m = total % 12 + 1
-        if days_from_civil(y, m, 1) > to_days || y > 9999 {
+        if y > 9999 || days_from_civil(y, m, 1) > limit {
           break
         }
         let dim = days_in_month(y, m)
@@ -320,7 +370,7 @@ pub fn Rrule::expand(
             continue
           }
           let cand = days_from_civil(y, m, d)
-          if cand > until_days || cand > to_days {
+          if cand > limit {
             done = true
             break
           }
@@ -345,13 +395,17 @@ pub fn Rrule::expand(
         [start.day]
       }
       let mut k = 0
+      if self.count == 0 && from.year > start.year {
+        k = ceil_div_pos(from.year - start.year, self.interval)
+      }
+      steps = k
       while steps < 8000 {
         steps += 1
         let y = start.year + k * self.interval
         if y > 9999 {
           break
         }
-        if days_from_civil(y, start.month, 1) > to_days {
+        if days_from_civil(y, start.month, 1) > limit {
           break
         }
         let dim = days_in_month(y, start.month)
@@ -365,7 +419,7 @@ pub fn Rrule::expand(
             continue
           }
           let cand = days_from_civil(y, start.month, d)
-          if cand > until_days || cand > to_days {
+          if cand > limit {
             done = true
             break
           }

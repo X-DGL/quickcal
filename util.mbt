@@ -1,34 +1,49 @@
 // 小工具：字符串切分 / 去空白 / ASCII 大小写 / 整数解析。
-// 只依赖 String::to_array()，不引入任何外部包。
+// 只依赖标准库，不引入任何外部包。
 
 ///|
-fn is_space(c : Char) -> Bool {
-  c == ' ' || c == '\t' || c == '\r' || c == '\n'
+fn is_space_u(u : Int32) -> Bool {
+  u == 32 || u == 9 || u == 13 || u == 10
 }
 
 ///|
+/// 去除首尾 ASCII 空白。无需裁剪时直接返回原字符串（零拷贝）。
 fn trim_ascii(s : String) -> String {
-  let cs = s.to_array()
-  let n = cs.length()
+  let cu = s.code_units()
+  let n = cu.length()
   let mut a = 0
-  while a < n && is_space(cs[a]) {
+  while a < n && is_space_u(cu[a].to_int()) {
     a += 1
   }
   let mut b = n
-  while b > a && is_space(cs[b - 1]) {
+  while b > a && is_space_u(cu[b - 1].to_int()) {
     b -= 1
   }
-  let sb = StringBuilder()
-  let mut i = a
-  while i < b {
-    sb.write(cs[i])
-    i += 1
+  if a == 0 && b == n {
+    s
+  } else {
+    s[a:b].to_owned()
   }
-  sb.to_string()
 }
 
 ///|
+/// ASCII 大写。没有小写字母时直接返回原字符串（零拷贝）。
 fn upper_ascii(s : String) -> String {
+  let cu = s.code_units()
+  let n = cu.length()
+  let mut has_lower = false
+  let mut i = 0
+  while i < n {
+    let u = cu[i].to_int()
+    if u >= 97 && u <= 122 {
+      has_lower = true
+      break
+    }
+    i += 1
+  }
+  if !has_lower {
+    return s
+  }
   let sb = StringBuilder()
   for c in s.to_array() {
     if c >= 'a' && c <= 'z' {

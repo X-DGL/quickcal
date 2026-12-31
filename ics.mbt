@@ -43,37 +43,66 @@ pub struct Calendar {
 
 ///|
 /// 解折：把 CRLF/LF 后跟空格或 Tab 的续行拼回一行。
+/// 普通（未折行）行按原字符串切片拷贝一次，不再逐字符经过缓冲。
 pub fn unfold_lines(text : String) -> Array[String] {
-  let cs = text.to_array()
-  let n = cs.length()
+  let n = text.length()
   let lines : Array[String] = []
-  let mut sb = StringBuilder()
+  let mut seg_start = 0
   let mut i = 0
+  let mut acc : StringBuilder? = None
   while i < n {
-    let c = cs[i]
-    if c == '\r' || c == '\n' {
+    let u = text.at(i).to_int()
+    if u == 13 || u == 10 {
+      let seg_end = i
       let mut ni = i + 1
-      if c == '\r' && ni < n && cs[ni] == '\n' {
+      if u == 13 && ni < n && text.at(ni).to_int() == 10 {
         ni += 1
       }
-      if ni < n && (cs[ni] == ' ' || cs[ni] == '\t') {
+      let cont = ni < n &&
+        (text.at(ni).to_int() == 32 || text.at(ni).to_int() == 9)
+      if cont {
+        let sb = match acc {
+          Some(s) => s
+          None => {
+            let s = StringBuilder()
+            acc = Some(s)
+            s
+          }
+        }
+        sb.write_view(text[seg_start:seg_end])
+        seg_start = ni + 1
         i = ni + 1
       } else {
-        let l = sb.to_string()
-        if l != "" {
-          lines.push(l)
+        match acc {
+          Some(sb) => {
+            sb.write_view(text[seg_start:seg_end])
+            let l = sb.to_string()
+            if l != "" {
+              lines.push(l)
+            }
+            acc = None
+          }
+          None =>
+            if seg_end > seg_start {
+              lines.push(text[seg_start:seg_end].to_owned())
+            }
         }
-        sb = StringBuilder()
+        seg_start = ni
         i = ni
       }
     } else {
-      sb.write(c)
       i += 1
     }
   }
-  let last = sb.to_string()
-  if last != "" {
-    lines.push(last)
+  match acc {
+    Some(sb) => {
+      sb.write_view(text[seg_start:n])
+      let l = sb.to_string()
+      if l != "" {
+        lines.push(l)
+      }
+    }
+    None => if n > seg_start { lines.push(text[seg_start:n].to_owned()) }
   }
   lines
 }
@@ -94,28 +123,71 @@ fn byte_len(c : Char) -> Int32 {
 
 ///|
 /// 折行：超过 75 个 UTF-8 字节时在 CRLF 后加一个空格续行。
+/// 整行不超过 75 字节时原样返回（零拷贝）。
 pub fn fold_line(line : String) -> String {
+  let n = line.length()
+  let mut bytes = 0
+  let mut i = 0
+  let mut fits = true
+  while i < n {
+    let u = line.at(i).to_int()
+    if u < 0x80 {
+      bytes += 1
+    } else if u < 0x800 {
+      bytes += 2
+    } else if u >= 0xD800 && u <= 0xDBFF {
+      // 代理对表示一个 4 字节 UTF-8 字符
+      bytes += 4
+      if i + 1 < n {
+        let u2 = line.at(i + 1).to_int()
+        if u2 >= 0xDC00 && u2 <= 0xDFFF {
+          i += 1
+        }
+      }
+    } else {
+      bytes += 3
+    }
+    if bytes > 75 {
+      fits = false
+      break
+    }
+    i += 1
+  }
+  if fits {
+    return line
+  }
   let cs = line.to_array()
   let sb = StringBuilder()
-  let mut bytes = 0
-  let mut first = true
+  bytes = 0
   for c in cs {
     let l = byte_len(c)
     if bytes + l > 75 {
       sb.write("\r\n ")
       bytes = 1
-      first = false
     }
     sb.write(c)
     bytes += l
-    ignore(first)
   }
   sb.to_string()
 }
 
 ///|
-/// 文本值转义：\\ ; , 换行。
+/// 文本值转义：\\ ; , 换行。无需转义时原样返回（零拷贝）。
 pub fn escape_text(s : String) -> String {
+  let n = s.length()
+  let mut i = 0
+  let mut need = false
+  while i < n {
+    let u = s.at(i).to_int()
+    if u == 92 || u == 59 || u == 44 || u == 10 || u == 13 {
+      need = true
+      break
+    }
+    i += 1
+  }
+  if !need {
+    return s
+  }
   let sb = StringBuilder()
   for c in s.to_array() {
     if c == '\\' {
@@ -136,16 +208,29 @@ pub fn escape_text(s : String) -> String {
 }
 
 ///|
-/// 文本值反转义。
+/// 文本值反转义。没有反斜杠时原样返回（零拷贝）。
 pub fn unescape_text(s : String) -> String {
-  let cs = s.to_array()
-  let n = cs.length()
-  let sb = StringBuilder()
+  let n = s.length()
   let mut i = 0
+  let mut has = false
   while i < n {
-    let c = cs[i]
-    if c == '\\' && i + 1 < n {
-      let nx = cs[i + 1]
+    if s.at(i).to_int() == 92 {
+      has = true
+      break
+    }
+    i += 1
+  }
+  if !has {
+    return s
+  }
+  let cs = s.to_array()
+  let len = cs.length()
+  let sb = StringBuilder()
+  let mut j = 0
+  while j < len {
+    let c = cs[j]
+    if c == '\\' && j + 1 < len {
+      let nx = cs[j + 1]
       if nx == 'n' || nx == 'N' {
         sb.write('\n')
       } else if nx == ',' {
@@ -157,45 +242,80 @@ pub fn unescape_text(s : String) -> String {
       } else {
         sb.write(nx)
       }
-      i += 2
+      j += 2
     } else {
       sb.write(c)
-      i += 1
+      j += 1
     }
   }
   sb.to_string()
 }
 
 ///|
-fn strip_quotes(s : String) -> String {
-  let cs = s.to_array()
-  let n = cs.length()
-  if n >= 2 && cs[0] == '"' && cs[n - 1] == '"' {
-    let sb = StringBuilder()
-    let mut i = 1
-    while i < n - 1 {
-      sb.write(cs[i])
-      i += 1
+fn trim_view(v : StringView) -> StringView {
+  v.trim(chars=" \t\r\n")
+}
+
+///|
+fn upper_ascii_view(v : StringView) -> String {
+  let cu = v.code_units()
+  let n = cu.length()
+  let mut has_lower = false
+  let mut i = 0
+  while i < n {
+    let u = cu[i].to_int()
+    if u >= 97 && u <= 122 {
+      has_lower = true
+      break
     }
-    sb.to_string()
+    i += 1
+  }
+  if !has_lower {
+    v.to_owned()
   } else {
-    s
+    upper_ascii(v.to_owned())
   }
 }
 
 ///|
+fn strip_quotes_view(v : StringView) -> String {
+  let cu = v.code_units()
+  let n = cu.length()
+  if n >= 2 && cu[0].to_int() == 34 && cu[n - 1].to_int() == 34 {
+    v[1:n - 1].to_owned()
+  } else {
+    v.to_owned()
+  }
+}
+
+///|
+/// 在 StringView 中按第一个 '=' 切成两段。
+fn split_eq_view(v : StringView) -> (StringView, StringView)? {
+  let cu = v.code_units()
+  let n = cu.length()
+  let mut i = 0
+  while i < n {
+    if cu[i].to_int() == 61 {
+      return Some((v[0:i], v[i + 1:n]))
+    }
+    i += 1
+  }
+  None
+}
+
+///|
 /// 解析一行内容属性："NAME;P1=V1;P2="V;2":VALUE"。
+/// 直接在原行的 StringView 上扫描并切片，不转字符数组、不逐字符建缓冲。
 pub fn parse_content_line(line : String) -> Prop? {
-  let cs = line.to_array()
-  let n = cs.length()
+  let n = line.length()
   let mut colon = -1
   let mut in_q = false
   let mut i = 0
   while i < n {
-    let c = cs[i]
-    if c == '"' {
+    let u = line.at(i).to_int()
+    if u == 34 {
       in_q = !in_q
-    } else if c == ':' && !in_q {
+    } else if u == 58 && !in_q {
       colon = i
       break
     }
@@ -204,47 +324,49 @@ pub fn parse_content_line(line : String) -> Prop? {
   if colon <= 0 {
     return None
   }
-  let parts : Array[String] = []
-  let mut sb = StringBuilder()
+  let mut name = ""
+  let params : Array[(String, String)] = []
+  let mut seg_start = 0
+  let mut seg_idx = 0
   in_q = false
   i = 0
-  while i < colon {
-    let c = cs[i]
-    if c == '"' {
-      in_q = !in_q
-      sb.write(c)
-    } else if c == ';' && !in_q {
-      parts.push(sb.to_string())
-      sb = StringBuilder()
+  while i <= colon {
+    let is_sep = if i == colon {
+      true
     } else {
-      sb.write(c)
+      let u = line.at(i).to_int()
+      if u == 34 {
+        in_q = !in_q
+        false
+      } else {
+        u == 59 && !in_q
+      }
+    }
+    if is_sep {
+      let seg = trim_view(line[seg_start:i])
+      if seg_idx == 0 {
+        name = upper_ascii_view(seg)
+      } else {
+        match split_eq_view(seg) {
+          Some(kv) =>
+            params.push(
+              (
+                upper_ascii_view(trim_view(kv.0)),
+                strip_quotes_view(trim_view(kv.1)),
+              ),
+            )
+          None => ()
+        }
+      }
+      seg_idx += 1
+      seg_start = i + 1
     }
     i += 1
   }
-  parts.push(sb.to_string())
-  let name = upper_ascii(trim_ascii(parts[0]))
   if name == "" {
     return None
   }
-  let params : Array[(String, String)] = []
-  let mut pi = 1
-  while pi < parts.length() {
-    match split_once(parts[pi], '=') {
-      Some(kv) =>
-        params.push(
-          (upper_ascii(trim_ascii(kv.0)), strip_quotes(trim_ascii(kv.1))),
-        )
-      None => ()
-    }
-    pi += 1
-  }
-  let vsb = StringBuilder()
-  i = colon + 1
-  while i < n {
-    vsb.write(cs[i])
-    i += 1
-  }
-  Some({ name, params, value: vsb.to_string(), })
+  Some({ name, params, value: line[colon + 1:n].to_owned(), })
 }
 
 ///|
@@ -277,34 +399,59 @@ fn digits_at(cs : Array[Char], start : Int32, len : Int32) -> Int32? {
 }
 
 ///|
+/// 从字符串 [start, start+len) 取十进制整数（UTF-16 码元下标）。
+fn digits_at_str(s : String, start : Int32, len : Int32) -> Int32? {
+  if start + len > s.length() {
+    return None
+  }
+  let mut acc = 0
+  let mut i = 0
+  while i < len {
+    let d = s.at(start + i).to_int() - 48
+    if d < 0 || d > 9 {
+      return None
+    }
+    acc = acc * 10 + d
+    i += 1
+  }
+  Some(acc)
+}
+
+///|
 /// 解析 DATE / DATE-TIME 值（不含 TZID 处理，TZID 参数被忽略，按本地墙钟时间处理）。
+/// 直接按码元下标扫描，不复制大写字符串、不转字符数组。
 pub fn parse_time_value(
   value : String,
   force_date : Bool,
 ) -> Result[Time, String] {
-  let mut v = upper_ascii(trim_ascii(value))
+  let v = trim_ascii(value)
+  let mut n = v.length()
   let mut utc = false
-  if v.length() > 0 && v.to_array()[v.length() - 1] == 'Z' {
-    utc = true
-    v = v[:v.length() - 1].to_owned()
+  if n > 0 {
+    let last = v.at(n - 1).to_int()
+    if last == 90 || last == 122 {
+      utc = true
+      n -= 1
+    }
   }
-  let cs = v.to_array()
-  let n = cs.length()
   if n != 8 && n != 13 && n != 15 {
     return Err("时间值格式非法: " + value)
   }
-  if n != 8 && cs[8] != 'T' {
-    return Err("时间值缺少 T: " + value)
+  if n != 8 {
+    let t = v.at(8).to_int()
+    if t != 84 && t != 116 {
+      return Err("时间值缺少 T: " + value)
+    }
   }
-  let y = match digits_at(cs, 0, 4) {
+  let y = match digits_at_str(v, 0, 4) {
     Some(x) => x
     None => return Err("时间值日期非法: " + value)
   }
-  let mo = match digits_at(cs, 4, 2) {
+  let mo = match digits_at_str(v, 4, 2) {
     Some(x) => x
     None => return Err("时间值月份非法: " + value)
   }
-  let d = match digits_at(cs, 6, 2) {
+  let d = match digits_at_str(v, 6, 2) {
     Some(x) => x
     None => return Err("时间值日期非法: " + value)
   }
@@ -318,16 +465,16 @@ pub fn parse_time_value(
     }
     Ok({ date, hour: -1, minute: 0, second: 0, utc: false, })
   } else {
-    let h = match digits_at(cs, 9, 2) {
+    let h = match digits_at_str(v, 9, 2) {
       Some(x) => x
       None => return Err("时间值小时非法: " + value)
     }
-    let mi = match digits_at(cs, 11, 2) {
+    let mi = match digits_at_str(v, 11, 2) {
       Some(x) => x
       None => return Err("时间值分钟非法: " + value)
     }
     let s = if n == 15 {
-      match digits_at(cs, 13, 2) {
+      match digits_at_str(v, 13, 2) {
         Some(x) => x
         None => return Err("时间值秒非法: " + value)
       }
@@ -543,19 +690,18 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
     if tr == "" {
       continue
     }
-    let up = upper_ascii(tr)
-    if up == "BEGIN:VCALENDAR" {
+    if tr.equal_ignore_ascii_case("BEGIN:VCALENDAR") {
       saw_calendar = true
       continue
     }
-    if up == "BEGIN:VEVENT" {
+    if tr.equal_ignore_ascii_case("BEGIN:VEVENT") {
       in_event = true
       in_alarm = false
       props = []
       alarm = -1
       continue
     }
-    if up == "END:VEVENT" {
+    if tr.equal_ignore_ascii_case("END:VEVENT") {
       if in_event {
         match build_event(props, alarm) {
           Ok(ev) => events.push(ev)
@@ -566,11 +712,11 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
       in_alarm = false
       continue
     }
-    if up == "BEGIN:VALARM" {
+    if tr.equal_ignore_ascii_case("BEGIN:VALARM") {
       in_alarm = true
       continue
     }
-    if up == "END:VALARM" {
+    if tr.equal_ignore_ascii_case("END:VALARM") {
       in_alarm = false
       continue
     }
@@ -603,17 +749,33 @@ pub fn parse_ics(text : String) -> Result[Calendar, String] {
 }
 
 ///|
+fn write_pad2(sb : StringBuilder, n : Int32) -> Unit {
+  sb.write_char((n / 10 + 48).unsafe_to_char())
+  sb.write_char((n % 10 + 48).unsafe_to_char())
+}
+
+///|
 fn format_time(t : Time) -> String {
-  if t.hour < 0 {
-    t.date.to_basic()
+  let sb = StringBuilder()
+  let y = t.date.year
+  if y < 1000 {
+    write_pad2(sb, y / 100)
+    write_pad2(sb, y % 100)
   } else {
-    t.date.to_basic() +
-    "T" +
-    pad2(t.hour) +
-    pad2(t.minute) +
-    pad2(t.second) +
-    (if t.utc { "Z" } else { "" })
+    sb.write_string(y.to_string())
   }
+  write_pad2(sb, t.date.month)
+  write_pad2(sb, t.date.day)
+  if t.hour >= 0 {
+    sb.write_char('T')
+    write_pad2(sb, t.hour)
+    write_pad2(sb, t.minute)
+    write_pad2(sb, t.second)
+    if t.utc {
+      sb.write_char('Z')
+    }
+  }
+  sb.to_string()
 }
 
 ///|
@@ -648,14 +810,16 @@ fn utc_stamp_from_ms(ms : UInt64) -> String {
   let days = secs / 86400
   let rem = secs % 86400
   let d = civil_from_days(days)
-  d.year.to_string() +
-  pad2(d.month) +
-  pad2(d.day) +
-  "T" +
-  pad2(rem / 3600) +
-  pad2(rem % 3600 / 60) +
-  pad2(rem % 60) +
-  "Z"
+  let sb = StringBuilder()
+  sb.write_string(d.year.to_string())
+  write_pad2(sb, d.month)
+  write_pad2(sb, d.day)
+  sb.write_char('T')
+  write_pad2(sb, rem / 3600)
+  write_pad2(sb, rem % 3600 / 60)
+  write_pad2(sb, rem % 60)
+  sb.write_char('Z')
+  sb.to_string()
 }
 
 ///|
