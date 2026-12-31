@@ -786,3 +786,40 @@ test "rrule: MONTHLY BYDAY（普通与带序号）" {
   inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=2XX") is Err(_), content="true")
   inspect(Rrule::parse("FREQ=WEEKLY;BYDAY=2TU") is Err(_), content="true")
 }
+
+///|
+test "rrule: 解析错误、宽容项与 to_value/expand 边界" {
+  // 解析错误
+  inspect(Rrule::parse("FREQ=DAILY;BAD") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=DAILY;COUNT=0") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=DAILY;INTERVAL=0") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=DAILY;UNTIL=20261301") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=32") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=2T") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=MONTHLY;BYDAY=6MO") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=NOPE") is Err(_), content="true")
+  inspect(Rrule::parse("INTERVAL=1") is Err(_), content="true")
+  // WKST 与未知关键字宽容忽略
+  let r1 = Rrule::parse("FREQ=WEEKLY;WKST=SU;BYDAY=MO").unwrap()
+  inspect(r1.to_value(), content="FREQ=WEEKLY;BYDAY=MO")
+  let r2 = Rrule::parse("FREQ=DAILY;FOO=BAR").unwrap()
+  inspect(r2.to_value(), content="FREQ=DAILY")
+  // to_value：UNTIL、多值排序、星期代码覆盖
+  let r3 = Rrule::parse("FREQ=WEEKLY;BYDAY=FR,MO,WE;UNTIL=20271231").unwrap()
+  inspect(r3.to_value(), content="FREQ=WEEKLY;UNTIL=20271231;BYDAY=MO,WE,FR")
+  let r4 = Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=15,1").unwrap()
+  inspect(r4.to_value(), content="FREQ=MONTHLY;BYMONTHDAY=1,15")
+  let r5 = Rrule::parse("FREQ=WEEKLY;BYDAY=SU,TH,SA").unwrap()
+  inspect(r5.to_value(), content="FREQ=WEEKLY;BYDAY=SU,TH,SA")
+  // from > to 返回空
+  inspect(
+    iso_list(r3.expand(d("2026-01-01"), d("2026-01-11"), d("2026-01-01"))),
+    content="",
+  )
+  // BYMONTHDAY 与带序号 BYDAY 取交集：2026-12-08 是当月第 2 个周二
+  let r6 = Rrule::parse("FREQ=MONTHLY;BYMONTHDAY=8,9;BYDAY=2TU").unwrap()
+  inspect(
+    iso_list(r6.expand(d("2026-12-01"), d("2026-12-01"), d("2026-12-31"))),
+    content="2026-12-08",
+  )
+}

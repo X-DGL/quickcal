@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-43%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-46%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 [![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
@@ -167,7 +167,7 @@ moon run --target wasm-gc cmd/main -- version
 | `quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]` | 解析口语日程、展开未来 N 次；`--ics` 输出 `.ics` 文本，`--out` 直接写入文件 |
 | `quickcal check <file.ics>` | 校验 `.ics` 是否合法，输出日程数、重复 / 带提醒 / 全天统计；失败返回非零退出码 |
 | `quickcal festival [YYYY]` | 列出某公历年全部节日（阳历 + 阴历，阴历按农历 1900–2099 换算）；默认今年 |
-| `quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]` | 按天展开议程；默认 `from`=今天（UTC），`days`=7 |
+| `quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]` | 按天展开议程并标注节日、末尾汇总区间内节日；默认 `from`=今天（UTC），`days`=7 |
 | `quickcal events <file.ics>` | 列出全部日程：起始时间、时长、标题、重复规则、提醒 |
 | `quickcal version`（或 `--version` / `-V`） | 显示版本号 |
 | `quickcal help` | 帮助 |
@@ -186,9 +186,9 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 ## 测试
 
 ```bash
-moon test                      # 43 passed, 0 failed（397 处断言）
-moon test --target wasm-gc     # 43 passed
-moon test --target js          # 43 passed
+moon test                      # 46 passed, 0 failed（438 处断言）
+moon test --target wasm-gc     # 46 passed
+moon test --target js          # 46 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 moon bench --release --target wasm-gc   # 性能基准（见下）
@@ -196,11 +196,11 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 
 | 模块 | 用例 |
 |---|---|
-| 中文口语（17 个测试 / 141 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X、节日（阴历/阳历及别名） |
+| 中文口语（18 个测试 / 158 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X、节日（阴历/阳历及别名） |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
 | RRULE（7 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询）、MONTHLY BYDAY（普通/带序号 2TU、-1FR/与 BYMONTHDAY 交集） |
 | ICS（12 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入） |
-| 农历与节日（3 个 / 61 断言） | 公农历换算已知日期与闰月（2023 闰二月、2025 闰六月）、1900-01-31 至 2100-02-08 共 73058 天全量往返、HKO 修正临界年（2057/2089/2097）、范围与非法输入、节日识别/别名/下一次日期、全年节日列表排序 |
+| 农历与节日（4 个 / 69 断言） | 公农历换算已知日期与闰月（2023 闰二月、2025 闰六月）、1900-01-31 至 2100-02-08 共 73058 天全量往返、HKO 修正临界年（2057/2089/2097）、范围与非法输入、节日识别/别名/下一次日期、全年节日列表排序 |
 
 ## 性能
 
@@ -239,13 +239,13 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── util.mbt            # 字符串切分、trim、大小写、整数解析
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
-├── quick_wbtest.mbt    # 中文口语测试（17 个）
-├── ical_wbtest.mbt     # ICS/RRULE/日期测试（23 个）
-├── festival_wbtest.mbt # 农历与节日测试（3 个）
+├── quick_wbtest.mbt    # 中文口语测试（18 个）
+├── ical_wbtest.mbt     # ICS/RRULE/日期测试（24 个）
+├── festival_wbtest.mbt # 农历与节日测试（4 个）
 ├── quickcal_bench_test.mbt # 性能基准（moon bench）
 ├── cmd/main/main.mbt   # quickcal CLI：quick / check / festival / events / agenda / version
 ├── sample/             # 示例 .ics
-├── docs/               # 查重报告（全量扫描）、验收对照表、CLI 演示实录、性能基准（bench.txt）、节日实录（demo-festival.txt）
+├── docs/               # 查重报告（全量扫描）、验收对照表、自查报告、CLI 演示实录、性能基准（bench.txt）、节日实录（demo-festival.txt）
 ├── DESIGN.md           # 设计决策、AI 使用披露、验证记录
 └── .github/workflows/  # CI：check --deny-warn + fmt + build(all targets) + test(all targets, debug & release)
 ```

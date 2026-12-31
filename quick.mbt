@@ -482,8 +482,49 @@ fn q_concat(a : Array[Char], b : Array[Char]) -> Array[Char] {
 }
 
 ///|
+/// 节日别名首字集合的快速过滤（非这些字开头不可能匹配节日，避免为每一句构造字符串）。
+fn q_is_festival_first(c : Char) -> Bool {
+  match c {
+    '元'
+    | '情'
+    | '三'
+    | '妇'
+    | '植'
+    | '愚'
+    | '五'
+    | '劳'
+    | '青'
+    | '六'
+    | '儿'
+    | '建'
+    | '七'
+    | '军'
+    | '八'
+    | '教'
+    | '国'
+    | '平'
+    | '圣'
+    | '春'
+    | '过'
+    | '大'
+    | '龙'
+    | '端'
+    | '中'
+    | '重'
+    | '腊'
+    | '小'
+    | '年'
+    | '除' => true
+    _ => false
+  }
+}
+
+///|
 /// 尝试把句首的节日名（含别名）解析为「今天或之后下一次该节日」的公历日期。
 fn q_try_festival(cs : Array[Char], today : Date) -> (Date, Int32)? {
+  if cs.length() == 0 || !q_is_festival_first(cs[0]) {
+    return None
+  }
   let sb = StringBuilder()
   for c in cs {
     sb.write(c)

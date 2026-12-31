@@ -209,3 +209,31 @@ test "festival: 某年节日列表" {
   inspect(has_mid, content="true")
   inspect(has_cny, content="true")
 }
+
+///|
+test "festival: 范围边界与农历年天数" {
+  let days_str = fn(n : Int32?) -> String {
+    match n {
+      Some(v) => v.to_string()
+      None => "None"
+    }
+  }
+  inspect(days_str(lunar_year_days(2026)), content="354")
+  inspect(days_str(lunar_year_days(2025)), content="384")
+  inspect(lunar_year_days(1899) is None, content="true")
+  inspect(lunar_year_days(2100) is None, content="true")
+  // 1899 年查询下一次春节：仍能锚到 1900-01-31（表起点）
+  inspect(
+    festival_next("春节", d("1899-12-31")).unwrap().to_iso(),
+    content="1900-01-31",
+  )
+  // 2099 年底之后的下一次春节超出农历表范围
+  inspect(festival_next("春节", d("2099-12-31")) is None, content="true")
+  // 超出农历范围的年份无法换算中秋
+  inspect(festival_next("中秋", d("2101-01-01")) is None, content="true")
+  // 阳历节日不受农历表范围限制
+  inspect(
+    festival_next("国庆", d("2101-01-01")).unwrap().to_iso(),
+    content="2101-10-01",
+  )
+}

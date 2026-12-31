@@ -636,3 +636,70 @@ test "quick: 节日（阴历与阳历）" {
   let ics = quick_to_ics("春节 10:00 拜年", d(t))
   inspect(ics.contains("DTSTART:20270206T100000"), content="true")
 }
+
+///|
+test "quick: 常用日期前缀与四类 RRULE 全覆盖" {
+  let t = "2026-12-26"
+  inspect(
+    qfmt("今天 10点 开会", t),
+    content="开会|2026-12-26|10:00|once",
+  )
+  inspect(
+    qfmt("明天 10点 开会", t),
+    content="开会|2026-12-27|10:00|once",
+  )
+  inspect(
+    qfmt("后天 10点 开会", t),
+    content="开会|2026-12-28|10:00|once",
+  )
+  inspect(
+    qfmt("大后天 10点 开会", t),
+    content="开会|2026-12-29|10:00|once",
+  )
+  inspect(
+    qfmt("今晚8点半 看电影", t),
+    content="看电影|2026-12-26|20:30|once",
+  )
+  inspect(
+    qfmt("明晚8点 看电影", t),
+    content="看电影|2026-12-27|20:00|once",
+  )
+  inspect(qfmt("今早7点 晨跑", t), content="晨跑|2026-12-26|07:00|once")
+  inspect(qfmt("明早7点 晨跑", t), content="晨跑|2026-12-27|07:00|once")
+  inspect(
+    qfmt("下个月15号 交房租", t),
+    content="交房租|2027-01-15|全天|once",
+  )
+  inspect(
+    qfmt("月底 交房租", t),
+    content="交房租|2026-12-31|全天|once",
+  )
+  inspect(
+    qfmt("每天 7:30 背单词", t),
+    content="背单词|2026-12-26|07:30|daily",
+  )
+  inspect(
+    qfmt("每年10月1日 国庆", t),
+    content="国庆|2027-10-01|全天|yearly",
+  )
+  // to_rrule 四类频率
+  let t0 = d("2026-12-26")
+  let rd = parse_quick_add("每天 7:30 背单词", t0).to_rrule()
+  inspect(rd is Some(r0) && r0.to_value() == "FREQ=DAILY", content="true")
+  let rw = parse_quick_add("每周一 9:00 健身", t0).to_rrule()
+  inspect(
+    rw is Some(r1) && r1.to_value() == "FREQ=WEEKLY;BYDAY=MO",
+    content="true",
+  )
+  let rm = parse_quick_add("每月15号 交房租", t0).to_rrule()
+  inspect(
+    rm is Some(r2) && r2.to_value() == "FREQ=MONTHLY;BYMONTHDAY=15",
+    content="true",
+  )
+  let ry = parse_quick_add("每年10月1日 国庆", t0).to_rrule()
+  inspect(ry is Some(r3) && r3.to_value() == "FREQ=YEARLY", content="true")
+  inspect(
+    parse_quick_add("明天 10点 开会", t0).to_rrule() is None,
+    content="true",
+  )
+}

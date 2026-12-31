@@ -7,7 +7,7 @@
 
 ///|
 fn quickcal_version() -> String {
-  "0.1.5"
+  "0.1.6"
 }
 
 ///|
@@ -36,7 +36,7 @@ fn usage() -> Unit {
     "  quickcal quick <一句话> [--today YYYY-MM-DD] [--count N] [--ics] [--out file.ics]",
   )
   println(
-    "      解析中文口语日程、展开未来 N 次；--ics 输出 .ics 文本，--out 写入文件",
+    "      解析口语日程并展开未来 N 次（默认 3）；--ics 打印 .ics，--out 写入文件",
   )
   println(
     "      例: quickcal quick \"每周一 9:00 健身\" --today 2026-12-26 --count 3 --ics",
@@ -45,22 +45,21 @@ fn usage() -> Unit {
     "          quickcal quick \"明天下午3点到5点 开会 提前15分钟\" --today 2026-12-26 --out meeting.ics",
   )
   println("  quickcal check <file.ics>")
-  println(
-    "      校验 .ics 文件并输出日程数、重复规则、提醒与全天日程统计",
-  )
+  println("      校验 .ics 并输出日程 / 重复 / 提醒 / 全天统计")
   println("  quickcal festival [YYYY]")
   println(
-    "      列出某公历年全部节日（阳历 + 阴历，阴历按农历 1900–2099 换算）；默认今年",
+    "      列出某公历年阳历 + 阴历节日（默认今年；支持 1901–2099）",
   )
   println("  quickcal agenda <file.ics> [--from YYYY-MM-DD] [--days N]")
   println(
-    "      按天打印 [from, from+days) 区间内的议程；默认 from=今天(UTC)，days=7",
+    "      按天打印 [from, from+days) 的议程并标注节日（默认 from=今天(UTC)，days=7）",
   )
   println("  quickcal events <file.ics>")
   println("      列出文件中的全部日程（含重复规则与提醒）")
-  println("  quickcal version | --version | -V")
-  println("      显示版本号")
-  println("  quickcal help")
+  println("  quickcal version | --version | -V    显示版本号")
+  println("  quickcal help                        显示本帮助")
+  println("")
+  println("说明: 成功退出码 0，出错退出码 1")
 }
 
 ///|
@@ -90,16 +89,16 @@ fn repeat_label(ev : @ical.Event) -> String {
   match ev.rrule {
     None => ""
     Some(r) => {
-      let base = match r.freq {
-        Daily => "每天"
-        Weekly => "每周"
-        Monthly => "每月"
-        Yearly => "每年"
+      let unit = match r.freq {
+        Daily => "天"
+        Weekly => "周"
+        Monthly => "个月"
+        Yearly => "年"
       }
       if r.interval > 1 {
-        "  ↻ " + base + "·每 " + r.interval.to_string() + " 次"
+        "  ↻ 每 " + r.interval.to_string() + " " + unit
       } else {
-        "  ↻ " + base
+        "  ↻ 每" + unit
       }
     }
   }
@@ -188,8 +187,30 @@ fn cmd_check(cal : @ical.Calendar, path : String) -> Unit {
 }
 
 ///|
+/// 中文名称按显示宽度补到 3 个汉字宽（2 字名补 2 个空格），用于列对齐。
+fn cn_pad3(name : String) -> String {
+  let sb = StringBuilder()
+  sb.write(name)
+  let mut i = name.length()
+  while i < 3 {
+    sb.write("  ")
+    i += 1
+  }
+  sb.to_string()
+}
+
+///|
 fn cmd_festival(year : Int32) -> Unit {
   let list = @ical.festivals_in_year(year)
+  let mut solar_n = 0
+  let mut lunar_n = 0
+  for item in list {
+    if item.2 == "阳历" {
+      solar_n += 1
+    } else {
+      lunar_n += 1
+    }
+  }
   println(year.to_string() + " 年节日（阳历 + 阴历）")
   for item in list {
     println(
@@ -197,13 +218,21 @@ fn cmd_festival(year : Int32) -> Unit {
       " " +
       weekday_cn(item.0.weekday()) +
       "  " +
-      item.1 +
+      cn_pad3(item.1) +
       "（" +
       item.2 +
       "）",
     )
   }
-  println("共 " + list.length().to_string() + " 个节日")
+  println(
+    "共 " +
+    list.length().to_string() +
+    " 个节日（阳历 " +
+    solar_n.to_string() +
+    "，阴历 " +
+    lunar_n.to_string() +
+    "）",
+  )
 }
 
 ///|
@@ -272,6 +301,20 @@ fn cmd_agenda(cal : @ical.Calendar, from : @ical.Date, days : Int32) -> Unit {
   } else {
     println("共 " + total.to_string() + " 条发生记录")
   }
+  // 区间内节日汇总（即使当天没有日程也标出）
+  let fests : Array[String] = []
+  let mut di = 0
+  while di < days {
+    let d0 = from.add_days(di)
+    let fl = @ical.festival_label(d0)
+    if fl != "" {
+      fests.push(d0.to_iso() + " " + fl)
+    }
+    di += 1
+  }
+  if fests.length() > 0 {
+    println("节日: " + fests.join("；"))
+  }
 }
 
 ///|
@@ -279,12 +322,16 @@ fn quick_repeat_label(q : @ical.QuickEvent) -> String {
   match q.to_rrule() {
     None => "不重复"
     Some(r) => {
-      let base = match q.repeat {
-        Once => "不重复"
-        Daily => "每天"
-        Weekly => "每周"
-        Monthly => "每月"
-        Yearly => "每年"
+      let unit = match r.freq {
+        Daily => "天"
+        Weekly => "周"
+        Monthly => "个月"
+        Yearly => "年"
+      }
+      let base = if r.interval > 1 {
+        "每 " + r.interval.to_string() + " " + unit
+      } else {
+        "每" + unit
       }
       base + "（RRULE: " + r.to_value() + "）"
     }
@@ -392,7 +439,14 @@ fn cmd_quick(args : Array[String]) -> Unit {
     println("时长: " + dur_label(q.duration_minutes))
   }
   if q.alarm_minutes >= 0 {
-    println("提醒: 提前 " + dur_label(q.alarm_minutes))
+    println(
+      "提醒: " +
+      (if q.alarm_minutes == 0 {
+        "准时"
+      } else {
+        "提前 " + dur_label(q.alarm_minutes)
+      }),
+    )
   }
   println("重复: " + quick_repeat_label(q))
   let ev = q.to_event()
