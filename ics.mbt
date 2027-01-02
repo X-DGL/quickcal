@@ -31,6 +31,7 @@ pub struct Event {
   start : Time
   end : Time?
   rrule : Rrule?
+  exdates : Array[Date] // EXDATE 例外日期（按天排除）
   alarm_minutes : Int32
 }
 
@@ -610,6 +611,7 @@ fn build_event(
   let mut p_summary : Prop? = None
   let mut p_description : Prop? = None
   let mut p_location : Prop? = None
+  let exdates : Array[Date] = []
   for p in props {
     match p.name {
       "DTSTART" => if p_dtstart is None { p_dtstart = Some(p) }
@@ -620,6 +622,16 @@ fn build_event(
       "SUMMARY" => if p_summary is None { p_summary = Some(p) }
       "DESCRIPTION" => if p_description is None { p_description = Some(p) }
       "LOCATION" => if p_location is None { p_location = Some(p) }
+      "EXDATE" =>
+        for raw_ex in str_split(p.value, ',') {
+          let ex = trim_ascii(raw_ex)
+          if ex != "" {
+            match parse_time_value(ex, false) {
+              Ok(tt) => if !exdates.contains(tt.date) { exdates.push(tt.date) }
+              Err(e) => return Err("EXDATE: " + e)
+            }
+          }
+        }
       _ => ()
     }
   }
@@ -700,6 +712,7 @@ fn build_event(
     start,
     end,
     rrule,
+    exdates,
     alarm_minutes: alert,
   })
 }
@@ -967,6 +980,18 @@ pub fn Calendar::to_ics(self : Calendar) -> String {
       Some(r) => emit_kv(out, "RRULE:", r.to_value())
       None => ()
     }
+    if ev.exdates.length() > 0 {
+      let ex_sb = StringBuilder()
+      let mut ex_first = true
+      for exd in ev.exdates {
+        if !ex_first {
+          ex_sb.write(",")
+        }
+        ex_first = false
+        ex_sb.write(exd.to_basic())
+      }
+      emit_kv(out, "EXDATE:", ex_sb.to_string())
+    }
     if ev.alarm_minutes >= 0 {
       emit_lit(out, "BEGIN:VALARM")
       emit_lit(out, "ACTION:DISPLAY")
@@ -990,14 +1015,20 @@ pub fn Event::dates_between(
   from : Date,
   to : Date,
 ) -> Array[Date] {
+  let out : Array[Date] = []
   match self.rrule {
-    Some(r) => r.expand(self.start.date, from, to)
+    Some(r) =>
+      for day in r.expand(self.start.date, from, to) {
+        if !self.exdates.contains(day) {
+          out.push(day)
+        }
+      }
     None =>
       if self.start.date.to_days() >= from.to_days() &&
-        self.start.date.to_days() <= to.to_days() {
-        [self.start.date]
-      } else {
-        []
+        self.start.date.to_days() <= to.to_days() &&
+        !self.exdates.contains(self.start.date) {
+        out.push(self.start.date)
       }
   }
+  out
 }

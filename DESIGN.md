@@ -22,7 +22,7 @@
 **刻意不做**
 
 - VTIMEZONE 展开、夏令时：需要 IANA 时区库；v0.1 明确把 `TZID` 当墙钟时间，不假装支持。
-- `RECURRENCE-ID` 改期实例、`RDATE`/`EXDATE`：会让「某一天有哪些日程」的语义复杂一个量级，留给 0.2。
+- `RECURRENCE-ID` 改期实例、`RDATE` 追加实例：会让「某一天有哪些日程」的语义复杂一个量级，留给后续版本（`EXDATE` 例外日期已在 0.1.7 支持）。
 - `BYSETPOS`、`BYHOUR`/`BYMINUTE`、`BYYEARDAY`/`BYWEEKNO`：低频且语义与展开实现容易出错，宁可不支持并明确报错（`MONTHLY` 的 `BYDAY` 带序号 `2TU`/`-1FR` 与 `BYMONTHDAY`∩`BYDAY` 已在 0.1.4 支持）。
 - VTODO / VJOURNAL / VFREEBUSY。
 
@@ -76,6 +76,7 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 31. **MONTHLY `BYDAY`（含序号）与中文序数重复**：`Rrule` 增加 `byday_nth : Array[(Int32, Int32)]`（序号 ±1..±5, 星期 0..6）。解析 `BYDAY=2TU` / `-1FR` / `+1FR` / 小写（`parse_byday_item`），非 `MONTHLY` 带序号明确报错（`BYDAY 带序号目前仅支持 FREQ=MONTHLY`）。`MONTHLY` 展开支持：普通 `BYDAY`（当月所有匹配星期）、带序号 `BYDAY`（当月第 N 个 / 倒数第 N 个，该月无此序号则跳过，`month_nth_weekday` 计算）、`BYMONTHDAY` 与 `BYDAY` 取交集，当月候选日号排序去重（`sort_dedupe_ints`）后沿用原有 COUNT / UNTIL / 窗口逻辑。中文口语新增 `每月第N个周X` / `每月最后一个周X` / `每N个月第N个周X` / `每N个月最后一个周X`（`q_try_monthly_nth` 先于普通重复前缀解析），锚定今天或之后首次符合日期；`QuickEvent` 增加 `monthly_ord` / `monthly_weekday`，`to_rrule` 输出 `FREQ=MONTHLY;BYDAY=2TU` / `-1FR` / `INTERVAL=2;BYDAY=1MO` 等。
 32. **农历换算与节日**：新增 `festival.mbt`，内置 1900–2099 共 200 个农历年的压缩年份表（每年一个 Int32：bit 0..3 闰月月份、bit 4..15 十二个月大小月、bit 16 闰月大小），提供 `solar_to_lunar` / `lunar_to_solar`（含闰月与合法性校验，公历范围 1900-01-31 至 2100-02-08）。年份数据参考 MIT 许可的 LunarCalendar 年份表，并逐日对照香港天文台公农历对照表校验，修正 2057 / 2089 / 2097 三个临界年（各交换相邻两个月的大小月，年总天数不变），全部 73,058 天与对照表 0 差异。节日表分两类：阳历固定日期 14 个（元旦、情人节、妇女节、植树节、愚人节、劳动节、青年节、儿童节、建党节、建军节、教师节、国庆节、平安夜、圣诞节）与阴历 9 个固定日期（春节、元宵节、龙抬头、端午节、七夕节、中秋节、重阳节、腊八节、小年）+ 除夕（腊月最后一天，按实际月长计算）；提供 45 条别名（`中秋`/`端午`/`国庆`/`五一`/`过年`/`年三十` 等）、`match_festival_prefix` 最长前缀匹配、`festivals_on` / `festival_label` / `festival_next` / `festivals_in_year`。口语解析在 `q_parse_date` 开头尝试节日前缀，锚定今天或之后下一次节日；`quick` 输出显示「节日: …」，`agenda` 日期标题追加「· 节日」，新增 `quickcal festival [YYYY]` 列出全年节日。农历节日只按非闰月计算；二十四节气（清明/冬至等）未支持。
 33. **CLI 界面打磨与项目自查**：统一重复文案（`INTERVAL>1` 显示「每 N 天/周/个月/年」，修正原「每月·每 2 次」）；提醒 0 分钟显示「准时」；`festival` 按中文显示宽度对齐并给出阳历/阴历分类计数；`agenda` 在日期标题标注节日并在末尾汇总区间内全部节日（即使当天无日程）；帮助文本补充默认值、农历范围与退出码说明；`q_try_festival` 增加首字集合快速过滤避免普通句子构造字符串。自查另补 3 个测试（常用日期前缀与四类 RRULE、RRULE 解析错误/宽容/边界、农历范围边界），测试 43→46 个 / 断言 397→438，`moon coverage analyze -p X-DGL/quickcal` 未覆盖行 124→100；25 项 CLI 冒烟全部通过，详见 `docs/自查报告.md`。
+34. **YEARLY `BYMONTH`/`BYDAY` 与 `EXDATE` 例外日期**：`Rrule` 增加 `bymonth : Array[Int32]`（1..12），解析 `BYMONTH` 逗号列表（去重排序，非法值报错），当前限制为 `YEARLY`/`MONTHLY`（其他频率报「BYMONTH 目前仅支持 FREQ=YEARLY / MONTHLY」），`to_value` 在 UNTIL 之后、BYDAY 之前输出；`byday_nth` 的允许频率放宽到 `MONTHLY`/`YEARLY`。抽出 `month_candidates(y, m, start_day, bymonthday, byday, byday_nth)` 统一月内候选（BYMONTHDAY 与 BYDAY 交集 / 普通 BYDAY / 带序号 BYDAY / 默认 DTSTART 日号），`MONTHLY` 与带 `BYMONTH` 的 `YEARLY` 共用，`MONTHLY` 支持 `BYMONTH` 过滤月份；`YEARLY` 在无 `BYMONTH`、无 `BYMONTHDAY` 而只有 `BYDAY` 时按「年内所有匹配星期 / 年内第 N 个或倒数第 N 个星期几」展开（`year_byday_dates`），其余 `YEARLY` 按 `BYMONTH`（缺省 DTSTART 月份）逐月取候选，同年跨月日期排序去重后沿用 COUNT/UNTIL/窗口逻辑，年份跳跃优化保留。`Event` 增加 `exdates : Array[Date]`：`build_event` 在单次遍历中收集 `EXDATE`（可多行、逗号多值，DATE/DATE-TIME 均取日期部分并去重，非法值报 `EXDATE: ...`）；`dates_between` 过滤掉例外日期（对重复与单次日程都生效）；`to_ics` 在 RRULE 之后输出 `EXDATE:YYYYMMDD,YYYYMMDD`（走 `emit_kv` 自动折行），支持往返。中文口语未新增语法（`BYMONTH`/`EXDATE` 主要服务 `.ics` 互操作）。
 
 ## 4. AI 使用披露
 
@@ -89,8 +90,8 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 | 文档 | AI 起草 README / DESIGN / 查重报告 | 作者校对命令输出、截图可复现 |
 | 查重与定位调整 | AI 扫描 `~/.moon/registry/index` 全量 4,802 个模块索引，发现 `moon-ical` 等 8 个 ICS/RRULE 实现与 `zhdate`，原定位重叠 | 作者确认把项目重心改为「中文口语 → 日程 → .ics」，旧 `ical` 专注点降级为基础层；全过程写入 `docs/查重报告.md` |
 | 后续功能完善 | AI 按路线图补充中文数字、时间区间与时长、每 N 间隔、偏移日期、提前提醒与 CLI `--out`，并同步测试与文档 | 逐项运行 `moon test`（三后端 34/34）、`moon check --deny-warn`、`moon fmt` 与 CLI 实测，核对 README/DESIGN/验收表的数字一致 |
-| 性能优化 | AI 分析热路径并实现 RRULE 窗口跳跃、字符串零拷贝快速路径、`StringView` 解析、减少序列化临时字符串，新增 `moon bench` 基准 | 对比优化前后基准（`docs/bench.txt`），补等价性/边界测试，三后端测试 36/36（现为 46/46）与 `moon check --deny-warn` 通过 |
-| 农历与节日 | AI 实现农历年份表解码、公农历换算与阳历/阴历节日表，接入口语解析与 CLI | 以独立农历库与香港天文台对照表交叉校验（73,058 天 0 差异）；新增 3 个农历/节日测试与口语节日测试；三后端 46/46 通过 |
+| 性能优化 | AI 分析热路径并实现 RRULE 窗口跳跃、字符串零拷贝快速路径、`StringView` 解析、减少序列化临时字符串，新增 `moon bench` 基准 | 对比优化前后基准（`docs/bench.txt`），补等价性/边界测试，三后端测试 36/36（现为 48/48）与 `moon check --deny-warn` 通过 |
+| 农历与节日 | AI 实现农历年份表解码、公农历换算与阳历/阴历节日表，接入口语解析与 CLI | 以独立农历库与香港天文台对照表交叉校验（73,058 天 0 差异）；新增 3 个农历/节日测试与口语节日测试；三后端 48/48 通过 |
 
 **AI 没有做的事**：没有从网上下载或复制第三方 iCalendar 实现；没有引入除 `moonbitlang/core`、`moonbitlang/x/fs`（仅 CLI 读文件）以外的依赖。API 参考自 RFC 5545 文档。
 
@@ -98,10 +99,10 @@ cmd/main   —— 依赖库 + core/env + x/fs：quickcal CLI（quick / check / e
 
 ```
 $ moon test
-Total tests: 46, passed: 46, failed: 0.（46 个测试 / 438 处断言）
+Total tests: 48, passed: 48, failed: 0.（48 个测试 / 466 处断言）
 
 $ moon test --target wasm-gc / --target js
-各 46 passed, 0 failed
+各 48 passed, 0 failed
 
 $ moon check --deny-warn
 Finished. moon: ran 6 tasks, now up to date
@@ -136,20 +137,20 @@ to_ics 500 events    3.05 ms ±  54.36 µs   （优化前 23.95 ms）
 quick 1000 句    934.48 µs ±  23.65 µs
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish --dry-run
-validating packaged zip: _build/publish/X-DGL-quickcal-0.1.6.zip
+validating packaged zip: _build/publish/X-DGL-quickcal-0.1.7.zip
 running moon check on extracted package ... Check passed
 Server status: 202 Accepted
 
 $ MOONCAKE_ALLOW_DIRECT=1 mooncake publish
 Server status: 200 OK
-→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.6，moon add 实测可拉取）
+→ https://mooncakes.io/docs/X-DGL/quickcal （X-DGL/quickcal@0.1.7，moon add 实测可拉取）
 ```
 
 > 注：本机 `moon package` / `moon publish` 因 moon 调子进程 mooncake 时的管道问题报 `os error 231`，改用等价的 `MOONCAKE_ALLOW_DIRECT=1 mooncake publish` 完成发布。
 
 ## 6. 已知限制与路线图
 
-- 0.2：`EXDATE`/`RECURRENCE-ID`、`YEARLY` 的 `BYDAY`/`BYMONTH`、多 VALARM、`过几天` 这类模糊偏移、二十四节气（清明/冬至等，需天文节气计算）（中文数字、偏移日期、区间、时长、每 N 间隔、提前提醒、`MONTHLY` 的 `BYDAY` 序号、农历换算与固定节日已于 0.1 补齐）
+- 0.2：`RECURRENCE-ID` 改期实例、`RDATE` 追加实例、多 VALARM、`过几天` 这类模糊偏移、二十四节气（清明/冬至等，需天文节气计算）（中文数字、偏移日期、区间、时长、每 N 间隔、提前提醒、`MONTHLY`/`YEARLY` 的 `BYDAY` 序号、`BYMONTH`、`EXDATE`、农历换算与固定节日已于 0.1 补齐）
 - 0.3：`VTIMEZONE` + IANA 时区数据（或独立 `tz` 包）
 - 0.4：`VTODO`、自由忙闲查询、`ical check` 校验子命令
 - 性能：RRULE 窗口跳跃、解析/序列化热路径优化已于 0.1.1–0.1.3 完成（基准见 `docs/bench.txt`）；下一步可做万级 VEVENT 的按天索引与增量解析

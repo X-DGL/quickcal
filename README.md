@@ -5,7 +5,7 @@
 纯 MoonBit 实现，核心库零第三方依赖；附带 `quickcal` 命令行工具和 ICS 议程查看。
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![tests](https://img.shields.io/badge/moon%20test-46%20passed-brightgreen.svg)](#测试)
+[![tests](https://img.shields.io/badge/moon%20test-48%20passed-brightgreen.svg)](#测试)
 [![CI](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml/badge.svg)](https://github.com/X-DGL/quickcal/actions/workflows/stable_check.yml)
 [![mooncakes](https://img.shields.io/badge/mooncakes.io-X--DGL%2Fquickcal-orange.svg)](https://mooncakes.io/docs/X-DGL/quickcal)
 
@@ -176,19 +176,19 @@ CLI 通过 `moonbitlang/x/fs` 读文件，所以用 `wasm-gc` 目标运行（`mo
 
 ## 特性（ICS / RRULE 层）
 
-- **解析 `.ics`**：解折折叠行（CRLF/LF + 空格/Tab）、属性与参数（含引号参数里的 `;` `:`）、文本反转义、DATE / DATE-TIME（含 `Z`）
-- **重复规则**：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`（含 `MONTHLY` 带序号 `2TU` / `-1FR` 与普通 `BYDAY`）、`BYMONTHDAY`（与 `BYDAY` 取交集），按 `[from, to]` 区间展开
+- **解析 `.ics`**：解折折叠行（CRLF/LF + 空格/Tab）、属性与参数（含引号参数里的 `;` `:`）、文本反转义、DATE / DATE-TIME（含 `Z`）、`EXDATE` 例外日期（逗号多值 / 多行 / `VALUE=DATE`）
+- **重复规则**：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYMONTH`（`YEARLY`/`MONTHLY`）、`BYDAY`（普通与带序号 `2TU` / `-1FR`；`MONTHLY` 按月、`YEARLY` 可配合 `BYMONTH` 按月或单独按年内第 N 个星期）、`BYMONTHDAY`（与 `BYDAY` 取交集），按 `[from, to]` 区间展开
 - **结束时间与闹钟**：`DTEND` 或 `DURATION`（`PT1H`、`P3D`…）；`VALARM/TRIGGER`（`-PT15M`、`-P1D`、`-PT1H30M`、`-P1W`…）换算成「提前 N 分钟」
-- **序列化**：生成合法 `VCALENDAR`，文本转义、75 字节折行、CRLF、`DTSTAMP` 自动生成、缺 UID 时兜底唯一
+- **序列化**：生成合法 `VCALENDAR`，文本转义、75 字节折行、CRLF、`DTSTAMP` 自动生成、缺 UID 时兜底唯一、保留 `EXDATE` 例外日期
 - **错误处理**：`Result[T, String]` 返回可读错误（`DTSTART: 时间值日期不存在: 20260230`），不 panic
 - **农历与节日**：`solar_to_lunar` / `lunar_to_solar`（1900–2099，含闰月）、`festivals_on` / `festival_label` / `festival_next` / `festivals_in_year`（阳历 + 阴历节日，含除夕与常见别名）
 
 ## 测试
 
 ```bash
-moon test                      # 46 passed, 0 failed（438 处断言）
-moon test --target wasm-gc     # 46 passed
-moon test --target js          # 46 passed
+moon test                      # 48 passed, 0 failed（466 处断言）
+moon test --target wasm-gc     # 48 passed
+moon test --target js          # 48 passed
 moon check --deny-warn         # 零告警
 moon fmt && git diff --exit-code   # 无差异
 moon bench --release --target wasm-gc   # 性能基准（见下）
@@ -198,8 +198,8 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 |---|---|
 | 中文口语（18 个测试 / 158 断言） | 相对日 + 时段、复合词（今晚/明早）、星期与下周/下下周/本周、ISO 与 `N月N日` 跨年、`每天/每周X/每月N号/每年N月N日` 锚定日期、标题空白与标点清理、四类重复转 RRULE、一句话生成 `.ics` 回读、非法日期/时刻/空输入降级、中文数字（时刻/月日/重复前缀/混用）、时间区间与时长、每 N 天/周/月/年、偏移日期与月底、提前提醒、每月第 N 个周 X / 最后一个周 X、节日（阴历/阳历及别名） |
 | 日期（4 个） | 基准日、跨年/闰年、60 年逐日往返 21915 天、ISO/basic 解析 |
-| RRULE（7 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询）、MONTHLY BYDAY（普通/带序号 2TU、-1FR/与 BYMONTHDAY 交集） |
-| ICS（12 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入） |
+| RRULE（8 个） | 解析与错误信息、DAILY、WEEKLY、MONTHLY（31 号跳小月）、YEARLY（2 月 29 日只在闰年）、窗口跳跃等价性（COUNT/UNTIL/INTERVAL/BYDAY 远期查询）、MONTHLY BYDAY（普通/带序号 2TU、-1FR/与 BYMONTHDAY 交集）、YEARLY BYMONTH/BYDAY（月份过滤、年内第 N 个/最后一个星期、COUNT） |
+| ICS（13 个） | 解折/折行（≤75 字节）、转义往返、参数引号、时间值、TRIGGER、DURATION 跨日/全天、完整样例解析、错误输入、序列化往返、兜底 UID、单次日程窗口、快速路径边界（emoji 折行 / 小写输入）、EXDATE 例外日期（多值/多行/VALUE=DATE/往返/非法报错） |
 | 农历与节日（4 个 / 69 断言） | 公农历换算已知日期与闰月（2023 闰二月、2025 闰六月）、1900-01-31 至 2100-02-08 共 73058 天全量往返、HKO 修正临界年（2057/2089/2097）、范围与非法输入、节日识别/别名/下一次日期、全年节日列表排序 |
 
 ## 性能
@@ -225,8 +225,8 @@ moon bench --release --target wasm-gc   # 性能基准（见下）
 | 已支持 | 暂不支持（明确声明） |
 |---|---|
 | 中文口语：重复前缀（每天/每周X/每月N号/每年N月N日/每 N 天周月年）、日期前缀（含 N天后/两周后/下个月N号/月底）、时段+时刻、中文数字（「三点半」「十五号」含大写与「两」）、时间区间与时长、提前提醒、标题切分 | 农历/节气（可配合 `tyme4mb`）；英文口语（可配合 `dateutil`）；更多模糊偏移（「过几天」「月底前」） |
-| VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID`、`RDATE`/`EXDATE` |
-| `BYDAY`（`MO,WE,FR`；`MONTHLY` 支持带序号 `2TU` / `-1FR` 及普通 `BYDAY`）、`BYMONTHDAY`（含与 `BYDAY` 交集） | `YEARLY` 的 `BYDAY`/`BYMONTH`、`BYSETPOS`、`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
+| VEVENT、VALARM、RRULE 四类频率、DTSTART/DTEND/DURATION/SUMMARY/DESCRIPTION/LOCATION/UID、`EXDATE` 例外日期 | VTIMEZONE 展开（`TZID` 被忽略，按墙钟时间）；`RECURRENCE-ID` 改期实例、`RDATE` 追加实例 |
+| `BYDAY`（普通与带序号；`MONTHLY` 按月、`YEARLY` 可配合 `BYMONTH` 或单独按年内序号）、`BYMONTHDAY`（含与 `BYDAY` 交集）、`BYMONTH`（`YEARLY`/`MONTHLY`） | `BYMONTH` 用于 `DAILY`/`WEEKLY`；`BYSETPOS`、`BYHOUR`/`BYMINUTE`、`BYYEARDAY`/`BYWEEKNO`；`VTODO`/`VJOURNAL` |
 | 农历换算 1900–2099（含闰月）、阳历/阴历固定节日（正月初一春节…除夕；10 月 1 日国庆节…）与常见别名 | 二十四节气（如清明/冬至，需天文节气计算）；农历 1900 年前 / 2099 年后；农历节日只按非闰月计算 |
 
 ## 项目结构
@@ -240,7 +240,7 @@ quickcal/（本地目录名 ical/，模块名 X-DGL/quickcal）
 ├── rrule.mbt           # RRULE 解析、序列化、区间展开
 ├── ics.mbt             # 解折/折行、转义、内容行、VEVENT/VALARM/DURATION、Calendar 序列化
 ├── quick_wbtest.mbt    # 中文口语测试（18 个）
-├── ical_wbtest.mbt     # ICS/RRULE/日期测试（24 个）
+├── ical_wbtest.mbt     # ICS/RRULE/日期测试（26 个）
 ├── festival_wbtest.mbt # 农历与节日测试（4 个）
 ├── quickcal_bench_test.mbt # 性能基准（moon bench）
 ├── cmd/main/main.mbt   # quickcal CLI：quick / check / festival / events / agenda / version

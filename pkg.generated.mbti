@@ -88,6 +88,7 @@ pub struct Event {
   start : Time
   end : Time?
   rrule : Rrule?
+  exdates : Array[Date]
   alarm_minutes : Int32
 }
 pub fn Event::dates_between(Self, Date, Date) -> Array[Date]
@@ -146,6 +147,7 @@ pub struct Rrule {
   interval : Int32
   count : Int32
   until : Date?
+  bymonth : Array[Int32]
   byday : Array[Int32]
   byday_nth : Array[(Int32, Int32)]
   bymonthday : Array[Int32]

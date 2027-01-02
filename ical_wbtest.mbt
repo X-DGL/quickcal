@@ -171,8 +171,8 @@ test "rrule: 解析字段与错误" {
     Err(e) => inspect(e, content="不支持的 BYDAY 项: XX")
   }
   match Rrule::parse("FREQ=YEARLY;BYMONTH=3") {
-    Ok(_) => inspect("ok", content="err")
-    Err(e) => inspect(e, content="暂不支持 BYMONTH")
+    Ok(r) => inspect(r.to_value(), content="FREQ=YEARLY;BYMONTH=3")
+    Err(e) => inspect(e, content="ok")
   }
 }
 
@@ -500,6 +500,7 @@ test "ics: 缺少 UID 时导出仍保持唯一" {
     start: { date: d("2026-12-30"), hour: 8, minute: 0, second: 0, utc: false, },
     end: None,
     rrule: None,
+    exdates: [],
     alarm_minutes: -1,
   }
   let cal : Calendar = { prodid: "", events: [e, e, e], }
@@ -536,6 +537,7 @@ test "ics: 生成并往返（含折行、转义、重复、提醒）" {
     rrule: Some(
       Rrule::parse("FREQ=WEEKLY;INTERVAL=2;COUNT=5;BYDAY=MO,WE").unwrap(),
     ),
+    exdates: [],
     alarm_minutes: 15,
   }
   let ev2 : Event = {
@@ -552,6 +554,7 @@ test "ics: 生成并往返（含折行、转义、重复、提醒）" {
     },
     end: None,
     rrule: Some(Rrule::parse("FREQ=YEARLY").unwrap()),
+    exdates: [],
     alarm_minutes: 1440,
   }
   let cal : Calendar = { prodid: "-//X-DGL//ical//CN", events: [ev1, ev2], }
@@ -615,6 +618,7 @@ test "ics: 单次日程日期窗口" {
     start: { date: d("2026-12-26"), hour: 8, minute: 0, second: 0, utc: false, },
     end: None,
     rrule: None,
+    exdates: [],
     alarm_minutes: -1,
   }
   inspect(
@@ -822,4 +826,110 @@ test "rrule: 解析错误、宽容项与 to_value/expand 边界" {
     iso_list(r6.expand(d("2026-12-01"), d("2026-12-01"), d("2026-12-31"))),
     content="2026-12-08",
   )
+}
+
+///|
+test "rrule: YEARLY BYMONTH 与 BYDAY/BYMONTHDAY" {
+  // 每年 3 月第 2 个周日（2026-03-08、2027-03-14）
+  let r1 = Rrule::parse("FREQ=YEARLY;BYMONTH=3;BYDAY=2SU").unwrap()
+  inspect(r1.to_value(), content="FREQ=YEARLY;BYMONTH=3;BYDAY=2SU")
+  inspect(
+    iso_list(r1.expand(d("2026-03-08"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-03-08,2027-03-14",
+  )
+  // 每年 10 月 1 日
+  let r2 = Rrule::parse("FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=1").unwrap()
+  inspect(
+    iso_list(r2.expand(d("2026-10-01"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-10-01,2027-10-01",
+  )
+  // 多个 BYMONTH（乱序输入应排序输出）：每年 1 月 15 日与 7 月 15 日
+  let r3 = Rrule::parse("FREQ=YEARLY;BYMONTH=7,1;BYMONTHDAY=15").unwrap()
+  inspect(r3.to_value(), content="FREQ=YEARLY;BYMONTH=1,7;BYMONTHDAY=15")
+  inspect(
+    iso_list(r3.expand(d("2026-01-15"), d("2026-01-01"), d("2026-12-31"))),
+    content="2026-01-15,2026-07-15",
+  )
+  // 无 BYMONTH 时，带序号 BYDAY 表示「年内第 N 个星期几」：第 1 个周一
+  let r4 = Rrule::parse("FREQ=YEARLY;BYDAY=1MO").unwrap()
+  inspect(r4.to_value(), content="FREQ=YEARLY;BYDAY=1MO")
+  inspect(
+    iso_list(r4.expand(d("2026-01-05"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-01-05,2027-01-04",
+  )
+  // 年内最后一个周五：2026-12-25、2027-12-31
+  let r5 = Rrule::parse("FREQ=YEARLY;BYDAY=-1FR").unwrap()
+  inspect(
+    iso_list(r5.expand(d("2026-01-01"), d("2026-01-01"), d("2027-12-31"))),
+    content="2026-12-25,2027-12-31",
+  )
+  // 年内普通 BYDAY：2026 年共 52 个周一（1 月 5 日至 12 月 28 日）
+  let r6 = Rrule::parse("FREQ=YEARLY;BYDAY=MO").unwrap()
+  let occ6 = r6.expand(d("2026-01-05"), d("2026-01-01"), d("2026-12-31"))
+  inspect(occ6.length(), content="52")
+  inspect(occ6[0].to_iso(), content="2026-01-05")
+  inspect(occ6[51].to_iso(), content="2026-12-28")
+  // COUNT 与多月份按日期升序
+  let r7 = Rrule::parse("FREQ=YEARLY;BYMONTH=10,3;BYMONTHDAY=1;COUNT=3").unwrap()
+  inspect(
+    iso_list(r7.expand(d("2026-03-01"), d("2026-01-01"), d("2028-12-31"))),
+    content="2026-03-01,2026-10-01,2027-03-01",
+  )
+  // 只给 BYMONTH：沿用 DTSTART 的日号
+  let r8 = Rrule::parse("FREQ=YEARLY;BYMONTH=3").unwrap()
+  inspect(
+    iso_list(r8.expand(d("2026-03-05"), d("2026-03-01"), d("2027-12-31"))),
+    content="2026-03-05,2027-03-05",
+  )
+  // MONTHLY 也可用 BYMONTH 过滤月份
+  let r9 = Rrule::parse("FREQ=MONTHLY;BYMONTH=3,6;BYMONTHDAY=10").unwrap()
+  inspect(
+    iso_list(r9.expand(d("2026-03-10"), d("2026-03-01"), d("2027-12-31"))),
+    content="2026-03-10,2026-06-10,2027-03-10,2027-06-10",
+  )
+  // 解析错误与不支持的限制
+  inspect(Rrule::parse("FREQ=YEARLY;BYMONTH=0") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=YEARLY;BYMONTH=13") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=YEARLY;BYMONTH=X") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=DAILY;BYMONTH=3") is Err(_), content="true")
+  inspect(Rrule::parse("FREQ=WEEKLY;BYDAY=2TU") is Err(_), content="true")
+}
+
+///|
+test "ics: EXDATE 例外日期（解析、展开过滤、序列化往返）" {
+  let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ex1\r\nDTSTART:20261228T090000\r\nDTEND:20261228T100000\r\nRRULE:FREQ=DAILY;COUNT=5\r\nEXDATE:20261230,20270101\r\nSUMMARY:晨会\r\nEND:VEVENT\r\nEND:VCALENDAR"
+  let cal = parse_ics(text).unwrap()
+  let ev = cal.events[0]
+  inspect(ev.exdates.length(), content="2")
+  inspect(
+    iso_list(ev.dates_between(d("2026-12-28"), d("2027-01-02"))),
+    content="2026-12-28,2026-12-29,2026-12-31",
+  )
+  // 序列化保留 EXDATE 并可回读
+  let ics = cal.to_ics()
+  inspect(ics.contains("EXDATE:20261230,20270101"), content="true")
+  let back = parse_ics(ics).unwrap()
+  inspect(back.events[0].exdates.length(), content="2")
+  inspect(
+    iso_list(back.events[0].dates_between(d("2026-12-28"), d("2027-01-02"))),
+    content="2026-12-28,2026-12-29,2026-12-31",
+  )
+  // VALUE=DATE 参数与多个 EXDATE 行
+  let text2 = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ex2\r\nDTSTART;VALUE=DATE:20261228\r\nRRULE:FREQ=DAILY;COUNT=4\r\nEXDATE;VALUE=DATE:20261229\r\nEXDATE:20261231\r\nSUMMARY:值日\r\nEND:VEVENT\r\nEND:VCALENDAR"
+  let ev2 = parse_ics(text2).unwrap().events[0]
+  inspect(ev2.exdates.length(), content="2")
+  inspect(
+    iso_list(ev2.dates_between(d("2026-12-28"), d("2027-01-02"))),
+    content="2026-12-28,2026-12-30",
+  )
+  // 非重复单次日程也可被 EXDATE 排除
+  let text3 = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ex3\r\nDTSTART;VALUE=DATE:20261228\r\nEXDATE:20261228\r\nSUMMARY:单次\r\nEND:VEVENT\r\nEND:VCALENDAR"
+  let ev3 = parse_ics(text3).unwrap().events[0]
+  inspect(
+    ev3.dates_between(d("2026-12-01"), d("2026-12-31")).length(),
+    content="0",
+  )
+  // 非法 EXDATE 明确报错
+  let bad = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ex4\r\nDTSTART;VALUE=DATE:20261228\r\nEXDATE:20260230\r\nEND:VEVENT\r\nEND:VCALENDAR"
+  inspect(parse_ics(bad) is Err(_), content="true")
 }
